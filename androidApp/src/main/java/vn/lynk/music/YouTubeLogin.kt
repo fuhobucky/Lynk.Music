@@ -16,9 +16,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val LOGIN_URL =
     "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Dvi%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F&hl=vi"
+
+internal fun isYouTubeMusicLoginOrigin(url: String): Boolean =
+    url.toHttpUrlOrNull()?.let {
+        it.isHttps && it.host == "music.youtube.com" && it.port == 443 &&
+            it.username.isEmpty() && it.password.isEmpty()
+    } == true
 
 @Composable
 fun YouTubeLogin(access: GoogleAccess) {
@@ -36,7 +43,7 @@ fun YouTubeLogin(access: GoogleAccess) {
                 settings.domStorageEnabled = true
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
-                        if (!url.startsWith("https://music.youtube.com")) return
+                        if (!isYouTubeMusicLoginOrigin(url)) return
                         val cookie = CookieManager.getInstance().getCookie(url).orEmpty()
                         if (access.onSignedIn(cookie)) clearWebSession()
                     }
