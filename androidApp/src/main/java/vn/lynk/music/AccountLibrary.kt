@@ -14,6 +14,8 @@ class AccountLibrary(
     private var onSessionExpired: (() -> Unit)? = null
     private var session: Job? = null
     private var browsing: Job? = null
+    private var feeding: Job? = null
+    private var selecting: Job? = null
     var connected by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
@@ -26,6 +28,12 @@ class AccountLibrary(
         private set
     var message by mutableStateOf<String?>(null)
     var lists by mutableStateOf<Results?>(null)
+        private set
+    var feed by mutableStateOf<Results?>(null)
+        private set
+    var destinations by mutableStateOf<Results?>(null)
+        private set
+    var editing by mutableStateOf(false)
         private set
 
     fun connect(accessToken: String) {
@@ -56,6 +64,9 @@ class AccountLibrary(
         session?.cancel()
         session = null
         closeLists()
+        closeFeed()
+        closeDestinations()
+        editing = false
         connected = false
         likes = emptyList()
         pending = emptySet()
@@ -131,5 +142,71 @@ class AccountLibrary(
         browsing?.cancel()
         browsing = null
         lists = null
+    }
+
+    fun loadFeed(request: Request, more: Results? = null) {
+        if (!connected || request.feed == null || (more != null && (more !== feed || more.busy))) return
+        feeding?.cancel()
+        val old = more ?: Results(request)
+        feed = old.copy(busy = true, error = false)
+        feeding = request({ feed = old.copy(busy = false, error = true) }) {
+            val page = when (request.feed) {
+                AccountFeed.Home -> api.home(it, old.next)
+                AccountFeed.History -> api.history(it, old.next)
+                AccountFeed.Radio -> requireNotNull(request.album).let { seed ->
+                    api.radio(it, seed.id, seed.radioSeed, old.next)
+                }
+            }
+            val songs = if (request.feed == AccountFeed.Home) page.tracks else page.tracks.filterNot { row -> row.collection }
+            feed = Results(request, (old.songs + songs).distinctBy { row -> row.id },
+                page.next?.takeIf { next -> next != old.next }, busy = false)
+        }
+    }
+
+    fun closeFeed() {
+        feeding?.cancel()
+        feeding = null
+        feed = null
+    }
+
+    fun chooseDestination() {
+        if (!connected || destinations != null) return
+        val initial = Results(Request(lists = true))
+        destinations = initial
+        selecting = request({ destinations = initial.copy(busy = false, error = true) }) {
+            destinations = initial.copy(busy = false, songs = api.playlists(it))
+        }
+    }
+
+    fun closeDestinations() {
+        selecting?.cancel()
+        selecting = null
+        destinations = null
+    }
+
+    fun createPlaylist(name: String, song: Track? = null) = mutatePlaylist(null) { api.create(it, name, song) }
+
+    fun addToPlaylist(playlist: Track, song: Track) = mutatePlaylist(playlist) { api.add(it, playlist, song) }
+
+    fun removeFromPlaylist(playlist: Track, song: Track) = mutatePlaylist(playlist) { api.remove(it, playlist, song) }
+
+    fun renamePlaylist(playlist: Track, name: String) =
+        mutatePlaylist(playlist, playlist.copy(title = name)) { api.rename(it, playlist, name) }
+
+    private fun mutatePlaylist(playlist: Track?, updated: Track? = playlist, action: suspend (String) -> Unit) {
+        if (!connected || editing) return
+        editing = true
+        request({
+            editing = false
+            message = "Không sửa được danh sách YouTube. Kiểm tra quyền chỉnh sửa và thử lại."
+        }) {
+            action(it)
+            editing = false
+            message = "Đã cập nhật danh sách YouTube."
+            lists?.let { current ->
+                val album = current.request.album
+                if (album == null || album.id == playlist?.id) browse(if (album == null) null else updated)
+            }
+        }
     }
 }

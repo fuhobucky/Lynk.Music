@@ -20,6 +20,8 @@ data class Track(
     val image: String = "",
     val duration: Int = 0,
     val collection: Boolean = false,
+    val setVideoId: String? = null,
+    val radioSeed: String? = null,
 )
 
 private val http by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }
@@ -37,7 +39,7 @@ private fun JsonObject.list(key: String) = get(key)?.takeIf { it.isJsonArray }?.
     ?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }.orEmpty()
 private fun JsonObject.runs() = list("runs").joinToString("") { it.text("text").orEmpty() }
 
-private fun JsonObject.toTrack(): Track? {
+private fun JsonObject.toTrack(allowMix: Boolean): Track? {
     if (text("musicItemRendererDisplayPolicy") == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT" ||
         text("isPlayable") == "false") return null
     fun column(index: Int) = list("flexColumns").getOrNull(index)
@@ -48,8 +50,10 @@ private fun JsonObject.toTrack(): Track? {
     val endpoint = obj("navigationEndpoint") ?: heading.list("runs").firstOrNull()?.obj("navigationEndpoint")
     val browse = endpoint?.obj("browseEndpoint")?.text("browseId")
         ?.takeIf { it.startsWith("VL") || it.startsWith("MPRE") }
-    val video = obj("playlistItemData")?.text("videoId") ?: endpoint?.obj("watchEndpoint")?.text("videoId")
-    val id = browse ?: video?.takeIf { videoPattern.matches(it) } ?: return null
+    val watch = endpoint?.obj("watchEndpoint") ?: endpoint?.obj("watchPlaylistEndpoint")
+    val video = obj("playlistItemData")?.text("videoId") ?: watch?.text("videoId")
+    val mix = watch?.text("playlistId")?.takeIf { allowMix && it.startsWith("RD") && browse == null }
+    val id = browse ?: mix ?: video?.takeIf { videoPattern.matches(it) } ?: return null
     val art = (obj("thumbnail") ?: obj("thumbnailRenderer"))?.obj("musicThumbnailRenderer")
         ?.obj("thumbnail")?.list("thumbnails")?.lastOrNull()?.text("url")
         ?.takeIf { it.startsWith("https://") }.orEmpty()
@@ -58,14 +62,25 @@ private fun JsonObject.toTrack(): Track? {
     val duration = if (time.contains(':')) time.split(':').fold(0) { total, part ->
         total * 60 + (part.toIntOrNull() ?: 0)
     } else 0
-    return Track(id, title, subtitle.substringBefore(" • "), art, duration, browse != null)
+    return Track(id, title, subtitle.substringBefore(" • "), art, duration, browse != null || mix != null,
+        obj("playlistItemData")?.text("playlistSetVideoId") ?: obj("playlistItemData")?.text("setVideoId"),
+        video?.takeIf { mix != null && videoPattern.matches(it) })
+}
+
+private fun JsonObject.radioTrack(): Track? {
+    val id = (text("videoId") ?: obj("navigationEndpoint")?.obj("watchEndpoint")?.text("videoId"))
+        ?.takeIf(videoPattern::matches) ?: return null
+    val title = obj("title")?.runs()?.takeIf(String::isNotBlank) ?: return null
+    val art = obj("thumbnail")?.list("thumbnails")?.lastOrNull()?.text("url")
+        ?.takeIf { it.startsWith("https://") }.orEmpty()
+    return Track(id, title, obj("shortBylineText")?.runs().orEmpty(), art)
 }
 
 val videoPattern = Regex("[a-zA-Z0-9_-]{11}")
 
 data class CatalogPage(val tracks: List<Track>, val next: String?)
 
-internal fun page(json: String, playlist: Boolean = false): CatalogPage {
+internal fun page(json: String, playlist: Boolean = false, includeMixes: Boolean = false): CatalogPage {
     val tracks = mutableListOf<Track>()
     var next: String? = null
     fun visit(node: JsonElement) {
@@ -74,7 +89,8 @@ internal fun page(json: String, playlist: Boolean = false): CatalogPage {
             node.isJsonObject -> node.asJsonObject.entrySet().forEach { (key, value) ->
                 when (key) {
                     "musicResponsiveListItemRenderer", "musicTwoRowItemRenderer" ->
-                        value.asJsonObject.toTrack()?.let(tracks::add)
+                        value.asJsonObject.toTrack(allowMix = includeMixes && key == "musicTwoRowItemRenderer")?.let(tracks::add)
+                    "playlistPanelVideoRenderer" -> value.asJsonObject.radioTrack()?.let(tracks::add)
                     "continuationCommand" -> if (next == null) next = value.asJsonObject.text("token")
                     "nextContinuationData" -> if (next == null) next = value.asJsonObject.text("continuation")
                     "menu", "header", "responseContext", "overlay", "frameworkUpdates" -> Unit

@@ -15,7 +15,10 @@ enum class Section(val label: String) {
     Explore("Khám phá"), Search("Tìm kiếm"), Library("Thư viện"), Lists("Danh sách"), Settings("Cài đặt")
 }
 
-data class Request(val query: String = "", val lists: Boolean = false, val album: Track? = null)
+enum class AccountFeed { Home, History, Radio }
+
+data class Request(val query: String = "", val lists: Boolean = false, val album: Track? = null,
+                   val feed: AccountFeed? = null)
 
 internal fun Track.totalMs(playbackMs: Long) = playbackMs.takeIf { it > 0 } ?: duration * 1000L
 
@@ -106,6 +109,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     fun select(next: Section) {
         account.closeLists()
+        account.closeFeed()
         section = next
         jobs.remove("album")?.cancel()
         album = null
@@ -116,14 +120,34 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         when {
             account.lists?.request?.album != null -> account.browse()
             account.lists != null -> account.closeLists()
+            account.feed?.request?.feed == AccountFeed.Radio -> {
+                account.closeFeed()
+                if (section == Section.Explore) showAccountHome()
+            }
             album != null -> { jobs.remove("album")?.cancel(); album = null }
             listName != null -> listName = null
             else -> select(Section.Explore)
         }
     }
 
+    fun showAccountHome() = account.loadFeed(Request(feed = AccountFeed.Home))
+
+    fun showHistory() = account.loadFeed(Request(feed = AccountFeed.History))
+
+    fun showRadio(song: Track) {
+        val mix = if (song.id.startsWith("RD")) song else Track(
+            "RDAMVM${song.id}", "Radio · ${song.title}", collection = true, radioSeed = song.id,
+        )
+        account.loadFeed(Request(album = mix, feed = AccountFeed.Radio))
+    }
+
 
     fun load(request: Request, more: Results? = null) {
+        if (request.feed != null) {
+            account.loadFeed(request, more)
+            return
+        }
+        if (request.album == null && more == null) account.closeFeed()
         val key = when {
             request.album != null -> "album"
             section == Section.Search -> "search"
@@ -156,7 +180,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     fun open(track: Track, rows: List<Track>, index: Int = rows.indexOf(track)) {
         if (track.collection) {
-            load(Request(album = track))
+            if (account.connected && track.id.startsWith("RD")) showRadio(track) else load(Request(album = track))
             return
         }
         val songs = rows.filterNot { it.collection }

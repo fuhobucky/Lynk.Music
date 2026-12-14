@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.first
 fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAccess: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<Track?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val account = model.account
     val focus = LocalFocusManager.current
     if (access?.signingIn == true) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) { YouTubeLogin(access) }
@@ -37,7 +39,8 @@ fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAcce
         val short = this@BoxWithConstraints.maxHeight < 310.dp
         val narrow = this@BoxWithConstraints.maxWidth < 820.dp || short
         val compact = this@BoxWithConstraints.maxHeight < 520.dp || this@BoxWithConstraints.maxWidth < 1240.dp
-        BackHandler((expanded && narrow) || model.section != Section.Explore || model.album != null) {
+        BackHandler((expanded && narrow) || model.section != Section.Explore || model.album != null ||
+            account.feed?.request?.feed == AccountFeed.Radio) {
             if (expanded && narrow) expanded = false else model.back()
         }
         Row(Modifier.fillMaxSize()) {
@@ -64,6 +67,12 @@ fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAcce
                     if (narrow) ({ expanded = false }) else null) { adding = it }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+    LaunchedEffect(account.message) {
+        val message = account.message ?: return@LaunchedEffect
+        snackbar.showSnackbar(message)
+        if (account.message == message) account.message = null
     }
     adding?.let { track -> AddDialog(track, shelf, model) { adding = null } }
 }
@@ -129,19 +138,22 @@ private fun Browser(
     val local = model.listName
     val account = model.account
     val cloud = account.lists
-    val album = cloud?.takeIf { it.request.album != null } ?: model.album
+    val feed = account.feed
+    val radio = feed?.takeIf { it.request.feed == AccountFeed.Radio }
+    val album = cloud?.takeIf { it.request.album != null } ?: radio ?: model.album
     val title = album?.request?.album?.title ?: local ?: section.label
     var deleting by remember { mutableStateOf<String?>(null) }
+    var naming by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val details = album != null || local != null
-    val result = cloud ?: album ?: when (section) {
+    val result = cloud ?: album ?: feed ?: when (section) {
         Section.Search -> model.found
         Section.Explore -> model.home
         else -> null
     }
     val rows = result?.songs ?: if (local != null) shelf.playlists[local].orEmpty()
         else if (model.recent) shelf.recent else if (account.connected) account.likes else shelf.likes
-    val showingLikes = section == Section.Library && account.connected && cloud == null && !model.recent
+    val showingLikes = section == Section.Library && account.connected && cloud == null && feed == null && !model.recent
     fun reload() {
         when {
             cloud != null -> account.browse(cloud.request.album)
@@ -183,26 +195,44 @@ private fun Browser(
                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (result?.busy == false || showingLikes) Action(SimpIcons.Refresh, "Tải lại", ::reload)
                     if (local != null) Action(SimpIcons.Delete, "Xóa danh sách", { deleting = local })
+                    if (cloud != null && !account.editing) {
+                        Choice(if (cloud.request.album == null) "Tạo mới" else "Đổi tên", false) { naming = true }
+                    }
                 }
                 if (!details && section == Section.Explore) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        if (account.connected) {
+                            Choice("Đề xuất cho bạn", feed?.request?.feed == AccountFeed.Home) { model.showAccountHome() }
+                            model.queue.getOrNull(model.index)?.let { song ->
+                                Choice("Radio bài đang phát", false) { model.showRadio(song) }
+                            }
+                        }
                         listOf("Nhạc Việt", "Bolero", "Acoustic", "Nhạc trẻ", "").forEach {
-                            Choice(it.ifEmpty { "YouTube Music" }, model.home.request.query == it) { model.load(Request(it)) }
+                            Choice(it.ifEmpty { "YouTube Music" }, feed == null && model.home.request.query == it) { model.load(Request(it)) }
                         }
                     }
                 }
                 if (section == Section.Library && !details) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        Choice(if (account.connected) "Đã thích trên YouTube" else "Yêu thích", !model.recent && cloud == null) {
+                        Choice(if (account.connected) "Đã thích trên YouTube" else "Yêu thích", !model.recent && cloud == null && feed == null) {
                             account.closeLists()
+                            account.closeFeed()
                             model.recent = false
                         }
-                        Choice("Gần đây", model.recent && cloud == null) {
+                        Choice(if (account.connected) "Gần đây trên máy" else "Gần đây", model.recent && cloud == null && feed == null) {
                             account.closeLists()
+                            account.closeFeed()
                             model.recent = true
                         }
                         if (account.connected) {
-                            Choice("Danh sách YouTube", cloud != null) { account.browse() }
+                            Choice("Gần đây trên YouTube", feed?.request?.feed == AccountFeed.History) {
+                                account.closeLists()
+                                model.showHistory()
+                            }
+                            Choice("Danh sách YouTube", cloud != null) {
+                                account.closeFeed()
+                                account.browse()
+                            }
                         } else if (access != null) {
                             Choice("Đăng nhập trong Cài đặt", false) { model.select(Section.Settings) }
                         }
@@ -244,6 +274,7 @@ private fun Browser(
             }
             rows.isEmpty() -> Empty(when {
                 cloud != null -> "Danh sách YouTube trống."
+                feed?.request?.feed == AccountFeed.History -> "Chưa có bài nghe gần đây trên YouTube."
                 section == Section.Library && !model.recent -> "Nhấn trái tim để lưu bài hát yêu thích."
                 section == Section.Library -> "Các bài đã nghe sẽ hiện ở đây."
                 local != null -> "Danh sách chưa có bài hát."
@@ -286,6 +317,11 @@ private fun Browser(
                                 Heart(model, shelf, song)
                                 if (local == null) Action(SimpIcons.PlaylistAdd, "Thêm vào danh sách", { add(song) })
                                 else Action(SimpIcons.Delete, "Bỏ khỏi danh sách", { model.library.remove(local, song) })
+                                val youtubeList = cloud?.request?.album
+                                if (youtubeList != null && song.setVideoId != null) {
+                                    Action(SimpIcons.Delete, "Bỏ khỏi danh sách YouTube",
+                                        { account.removeFromPlaylist(youtubeList, song) }, enabled = !account.editing)
+                                }
                             }
                         }
                     }
@@ -299,6 +335,13 @@ private fun Browser(
             }
         }
     }
+    if (naming && cloud != null) {
+        val playlist = cloud.request.album
+        PlaylistNameDialog(playlist?.title.orEmpty(), { naming = false }) { name ->
+            if (playlist == null) account.createPlaylist(name) else account.renamePlaylist(playlist, name)
+            naming = false
+        }
+    }
     deleting?.let { name ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Xóa danh sách “$name”?") },
             confirmButton = { Choice("Xóa", true) {
@@ -307,6 +350,16 @@ private fun Browser(
                 model.back()
             } }, dismissButton = { Choice("Hủy", false) { deleting = null } })
     }
+}
+
+@Composable
+private fun PlaylistNameDialog(initialName: String, close: () -> Unit, save: (String) -> Unit) {
+    var value by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(onDismissRequest = close, title = { Text("Tên danh sách YouTube") }, text = {
+        OutlinedTextField(value, { value = it.take(60) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }, confirmButton = {
+        if (value.isNotBlank()) Choice("Lưu", true) { save(value.trim()) }
+    }, dismissButton = { Choice("Hủy", false, action = close) })
 }
 
 @Composable
@@ -346,6 +399,16 @@ fun Heart(model: MusicModel, shelf: Shelf, song: Track) {
 @Composable
 private fun AddDialog(song: Track, shelf: Shelf, model: MusicModel, close: () -> Unit) {
     var value by remember { mutableStateOf("") }
+    var createCloud by remember { mutableStateOf(false) }
+    val account = model.account
+    DisposableEffect(account) { onDispose { account.closeDestinations() } }
+    if (createCloud && account.connected) {
+        PlaylistNameDialog("", { createCloud = false }) {
+            account.createPlaylist(it, song)
+            close()
+        }
+        return
+    }
     fun save(name: String) { model.library.add(name, song); close() }
     AlertDialog(onDismissRequest = close, title = { Text("Thêm vào danh sách") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -360,6 +423,27 @@ private fun AddDialog(song: Track, shelf: Shelf, model: MusicModel, close: () ->
             shelf.playlists.forEach { (name, rows) ->
                 Choice(name, rows.any { it.id == song.id }, Modifier.fillMaxWidth()) { save(name) }
             }
+            if (account.connected && !account.editing) {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                val destinations = account.destinations
+                when {
+                    destinations == null -> Choice("Danh sách trên YouTube", false, Modifier.fillMaxWidth()) {
+                        account.chooseDestination()
+                    }
+                    destinations.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    destinations.error -> Choice("Thử tải lại danh sách YouTube", false, Modifier.fillMaxWidth()) {
+                        account.closeDestinations()
+                        account.chooseDestination()
+                    }
+                    else -> destinations.songs.forEach { playlist ->
+                        Choice("${playlist.title} · YouTube", false, Modifier.fillMaxWidth()) {
+                            account.addToPlaylist(playlist, song)
+                            close()
+                        }
+                    }
+                }
+                Choice("Tạo danh sách trên YouTube", false, Modifier.fillMaxWidth()) { createCloud = true }
+            }
         }
     }, confirmButton = {
         if (value.isNotBlank()) Choice("Lưu", true) { save(value.trim()) }
@@ -373,7 +457,7 @@ private fun Settings(
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (access != null) {
             Text("Tài khoản YouTube", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (account.connected) "Trái tim cập nhật lượt thích trên YouTube. Danh sách cá nhân vẫn lưu trên máy."
+            Text(if (account.connected) "Xem đề xuất, lịch sử và sửa danh sách trên YouTube. Danh sách cá nhân vẫn lưu trên máy."
                 else "Chỉ đăng nhập khi xe đã dừng. Xem danh sách và đồng bộ lượt thích trên YouTube Music.",
                 fontSize = 17.sp, color = palette.onSurfaceVariant)
             Choice(if (account.connected) "Đăng xuất" else "Đăng nhập YouTube Music", true, action = toggleAccess)

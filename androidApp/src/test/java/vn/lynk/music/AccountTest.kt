@@ -87,6 +87,69 @@ class AccountTest {
         assertEquals(3, ratings.size)
     }
 
+    @Test fun loadsPersonalizedHomeHistoryAndRadioWithContinuation() = runBlocking {
+        val mix = """{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Mix"}]},
+            "navigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":"RDAMVMa1234567890"}}}}"""
+        val api = fake { call ->
+            200 to when {
+                call.body.contains("FEmusic_home") -> """{"rows":[$mix,${row(song.id)}],
+                    "continuationCommand":{"token":"home-next"}}"""
+                call.body.contains("home-next") -> """{"rows":[${row("b1234567890")}]}"""
+                call.body.contains("FEmusic_history") -> """{"rows":[${row(song.id)}]}"""
+                call.path == "next" -> {
+                    assertTrue(call.body.contains("\"playlistId\":\"RDAMVM${song.id}\""))
+                    assertTrue(call.body.contains("\"videoId\":\"${song.id}\""))
+                    """{"rows":[{"playlistPanelVideoRenderer":{"videoId":"b1234567890",
+                        "title":{"runs":[{"text":"Bài tiếp"}]}}}]}"""
+                }
+                else -> error("Unexpected account request")
+            }
+        }
+        val home = api.home(cookie, null)
+        assertEquals(listOf("RDAMVM${song.id}", song.id), home.tracks.map { it.id })
+        assertTrue(home.tracks.first().collection)
+        assertEquals("b1234567890", api.home(cookie, home.next).tracks.single().id)
+        assertEquals(song, api.history(cookie, null).tracks.single())
+        assertEquals("Bài tiếp", api.radio(cookie, "RDAMVM${song.id}", song.id, null).tracks.single().title)
+    }
+
+    @Test fun playlistEditsSendUpstreamActionsAndRemoveOnlyTheSelectedOccurrence() = runBlocking {
+        val calls = mutableListOf<Call>()
+        val api = fake { call ->
+            calls.add(call)
+            200 to when (call.path) {
+                "playlist/create" -> """{"playlistId":"PL1"}"""
+                "browse" -> """{"rows":[${row(song.id).replace("\"videoId\"", "\"playlistSetVideoId\":\"row-2\",\"videoId\"")}]}"""
+                else -> if (call.body.contains("ACTION_SET_PLAYLIST_NAME")) """{"header":{}}"""
+                    else """{"status":"STATUS_SUCCEEDED"}"""
+            }
+        }
+        val list = Track("VLPL1", "Nhạc", collection = true)
+        api.create(cookie, "Nhạc", song)
+        api.add(cookie, list, song)
+        api.rename(cookie, list, "Nhạc mới")
+        api.remove(cookie, list, api.items(cookie, list.id).single())
+        assertTrue(calls[0].body.contains("\"videoIds\":[\"${song.id}\"]"))
+        assertTrue(calls[1].body.contains("ACTION_ADD_VIDEO"))
+        assertTrue(calls[1].body.contains("\"playlistId\":\"PL1\""))
+        assertTrue(calls[2].body.contains("ACTION_SET_PLAYLIST_NAME"))
+        assertTrue(calls[4].body.contains("ACTION_REMOVE_VIDEO"))
+        assertTrue(calls[4].body.contains("\"setVideoId\":\"row-2\""))
+    }
+
+    @Test fun disconnectClearsAccountFeedAndDisablesAccountBrowsing() = runBlocking {
+        val account = AccountLibrary(this, fake { 200 to """{"rows":[${row(song.id)}]}""" })
+        val request = Request(feed = AccountFeed.History)
+        account.loadFeed(request)
+        assertNull(account.feed)
+        account.connect(cookie)
+        account.loadFeed(request)
+        await { account.feed?.busy == false }
+        assertEquals(listOf(song), account.feed?.songs)
+        account.disconnect()
+        assertNull(account.feed)
+    }
+
     @Test fun signedOutSessionReturnsToAnonymousMode() = runBlocking {
         for (answer in listOf(401 to "", 200 to """{"responseContext":{"serviceTrackingParams":[
             {"service":"GFEEDBACK","params":[{"key":"logged_in","value":"0"}]}]}}""")) {

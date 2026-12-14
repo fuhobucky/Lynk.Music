@@ -57,10 +57,13 @@ WebView của ứng dụng. Khi trang chuyển về `music.youtube.com`, ứng d
 YouTube Music (cookie), mã hóa bằng Android Keystore và lưu riêng tư trên máy, rồi
 xóa cookie của WebView. Không cần Google Play/microG, Client ID hay API key.
 
-Khi đã đăng nhập, **Thư viện** hiện **Đã thích trên YouTube** và **Danh sách YouTube**;
-trái tim gửi thích/bỏ thích lên tài khoản (`like/like`, `like/removelike`). Các yêu cầu
-tài khoản gửi tới `music.youtube.com/youtubei/v1` kèm cookie và `SAPISIDHASH`.
-Tìm kiếm, Khám phá và phát nhạc vẫn ẩn danh.
+Khi đã đăng nhập, **Thư viện** hiện lượt thích, lịch sử nghe và danh sách YouTube.
+Có thể tạo hoặc đổi tên danh sách có quyền chỉnh sửa, thêm bài từ nút **Thêm vào
+danh sách**, và bỏ đúng mục khỏi danh sách YouTube. Danh sách trên máy vẫn riêng.
+Trong **Khám phá**, chọn **Đề xuất cho bạn** để xem trang chủ theo tài khoản, hoặc
+**Radio bài đang phát** để tìm bài liên quan. Tìm kiếm và phát luồng vẫn ẩn danh;
+ứng dụng đọc lịch sử YouTube nhưng chưa gửi lượt nghe mới lên đó. Các yêu cầu
+tài khoản chỉ gửi tới `music.youtube.com/youtubei/v1`.
 
 Chỉ đăng nhập khi xe đã dừng. **Cài đặt → Đăng xuất** xóa phiên đã lưu và dữ liệu
 WebView. Phiên hết hạn hoặc bị Google đăng xuất thì ứng dụng trở về chế độ ẩn danh;
@@ -79,6 +82,8 @@ Modified for Lynk Music on 2026-12-14: Android-only Gradle project, new Vietname
 Compose UI using SimpMusic icon vectors, local library and playback persistence,
 audio-only Media3 service, streamlined catalog, SponsorBlock and lyrics clients.
 The Android extractor is adapted from upstream PipePipe/BravePipe integration.
+Account home, playlist mutations and radio follow SimpMusic's GPLv3
+`HomeRepositoryImpl`, `Ytmusic` and `YouTube` implementations.
 Load control retains 4× min/max durations; the app requests a 100 MiB CursorWindow
 where allowed and keeps Coil's default memory policy with a 512 MiB disk cache.
 The source includes the Gradle wrapper and all modified core files. When distributing
