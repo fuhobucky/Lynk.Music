@@ -129,6 +129,27 @@ class AccountTest {
         assertTrue(account.likes.isEmpty())
     }
 
+    @Test fun unauthorizedResponseRefreshesOnceThenFallsBackToAnonymousIfStillUnauthorized() = runBlocking {
+        var refreshes = 0
+        var calls = 0
+        var cleared = false
+        val account = AccountLibrary(this, fake { calls++; 401 to "" })
+        account.connectSession({ rejected ->
+            if (rejected != null) {
+                assertEquals("test-only", rejected)
+                refreshes++
+            }
+            "test-only"
+        }, { cleared = true })
+        await { !account.loading }
+        assertEquals(1, refreshes)
+        assertEquals(2, calls)
+        assertTrue(cleared)
+        assertFalse(account.connected)
+        account.toggle(song)
+        assertEquals(2, calls)
+    }
+
     @Test fun cannotSendAccountTokenToRedirect() = runBlocking {
         val api = fake { 302 to "" }
         try {

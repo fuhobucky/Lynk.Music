@@ -13,6 +13,9 @@ val googleEnabled = !androidClientId.isNullOrBlank()
 require(!googleEnabled || androidClientId!!.trim().matches(Regex("[a-zA-Z0-9-]+[.]apps[.]googleusercontent[.]com"))) {
     "LYNK_GOOGLE_CLIENT_ID must be an Android OAuth client ID"
 }
+val googleClientId = androidClientId.orEmpty().trim()
+val googleRedirectScheme = if (googleEnabled) googleClientId.split('.').asReversed().joinToString(".")
+    else "vn.lynk.music.oauth-disabled"
 
 android {
     namespace = "vn.lynk.music"
@@ -23,7 +26,8 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "2.8.0-lynk.2"
-        buildConfigField("boolean", "GOOGLE_ENABLED", googleEnabled.toString())
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
+        manifestPlaceholders["googleRedirectScheme"] = googleRedirectScheme
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets["main"].kotlin.srcDirs(
@@ -58,7 +62,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("com.google.android.gms:play-services-auth:21.5.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.media3:media3-session:1.6.1")

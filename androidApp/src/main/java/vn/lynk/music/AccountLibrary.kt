@@ -10,6 +10,8 @@ class AccountLibrary(
     private val expired: (String) -> Unit = {},
 ) {
     private var token: String? = null
+    private var authorize: (suspend (String?) -> String)? = null
+    private var onSessionExpired: (() -> Unit)? = null
     private var session: Job? = null
     private var browsing: Job? = null
     var connected by mutableStateOf(false)
@@ -29,8 +31,19 @@ class AccountLibrary(
     fun connect(accessToken: String) {
         require(accessToken.isNotBlank())
         disconnect()
-        session = SupervisorJob(scope.coroutineContext.job)
         token = accessToken
+        beginSession()
+    }
+
+    internal fun connectSession(authorize: suspend (String?) -> String, onExpired: () -> Unit) {
+        disconnect()
+        this.authorize = authorize
+        onSessionExpired = onExpired
+        beginSession()
+    }
+
+    private fun beginSession() {
+        session = SupervisorJob(scope.coroutineContext.job)
         connected = true
         refresh()
     }
@@ -38,6 +51,8 @@ class AccountLibrary(
     fun disconnect(): String? {
         val previous = token
         token = null
+        authorize = null
+        onSessionExpired = null
         session?.cancel()
         session = null
         closeLists()
@@ -51,10 +66,18 @@ class AccountLibrary(
     }
 
     private fun request(onError: () -> Unit, block: suspend (String) -> Unit): Job? {
-        val access = token ?: return null
+        val renew = authorize
+        val staticToken = token
+        val clearSession = onSessionExpired
         return scope.launch(session ?: return null) {
             try {
-                block(access)
+                val access = renew?.invoke(null) ?: staticToken ?: return@launch
+                try {
+                    block(access)
+                } catch (e: AuthorizationExpired) {
+                    if (renew == null) throw e
+                    block(renew(access))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -62,7 +85,8 @@ class AccountLibrary(
                 if (e is AuthorizationExpired) {
                     disconnect()
                     message = "Phiên YouTube đã hết hạn. Kết nối lại trong Cài đặt."
-                    expired(access)
+                    clearSession?.invoke()
+                    staticToken?.let(expired)
                 } else onError()
             }
         }

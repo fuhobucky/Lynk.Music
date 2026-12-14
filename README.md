@@ -50,10 +50,10 @@ qua MediaController. Lần hai cần truy cập YouTube Music, kiểm tra tìm b
 mở danh sách và phát qua ExoPlayer. Lần ba đo vùng chạm tối thiểu 64 dp của
 năm nút điều khiển phát trên màn hình ngang 1920×720, 160 dpi.
 
-## Kết nối YouTube bằng Google OAuth (tùy chọn)
+## Kết nối YouTube bằng trình duyệt (tùy chọn)
 
 Không cấu hình thì **Thư viện** và **Cài đặt** không hiện tài khoản.
-Để thử đồng bộ cần thiết bị có Dịch vụ Google Play và tài khoản có kênh YouTube.
+Thiết bị cần trình duyệt hệ thống và tài khoản có kênh YouTube; không cần Dịch vụ Google Play.
 
 1. Trong [Google Cloud](https://console.cloud.google.com/projectcreate), tạo dự án
    hoặc chọn dự án có sẵn. Dùng cùng dự án cho tất cả các bước bên dưới.
@@ -70,18 +70,20 @@ Không cấu hình thì **Thư viện** và **Cài đặt** không hiện tài k
    Chọn **Update** → **Save**. Trước khi phát hành rộng rãi, kiểm tra yêu cầu xác minh của Google.
 5. Trong [Clients](https://console.cloud.google.com/auth/clients) → **Create client** →
    **Android**, nhập tên, package `vn.lynk.music` và SHA-1 chứng chỉ ký APK.
-   Bản debug đính kèm dùng `F8:D4:4F:87:DF:89:6A:07:BB:0B:2C:B0:9C:7B:50:DB:63:3F:CD:76`.
-   Nếu tự build, chạy `./gradlew :androidApp:signingReport` và dùng SHA-1 của
-   **debug** trên máy đó. Mỗi chữ ký khác cần client Android tương ứng.
-   Chọn **Create** và sao chép **Client ID**.
+   Chạy `./gradlew :androidApp:signingReport` và dùng SHA-1 của biến thể sẽ cài
+   (**debug** nếu dùng APK debug). Mỗi chữ ký khác cần client Android tương ứng.
+   Chọn **Create**. Mở lại client, vào **Advanced Settings**, bật
+   **Enable custom URI scheme** rồi lưu. Tùy chọn này tắt mặc định và phải có
+   trên client. Sao chép **Client ID**.
 6. Thêm `LYNK_GOOGLE_CLIENT_ID=<Client ID vừa sao chép>` (bỏ dấu ngoặc)
    vào `local.properties` ở gốc dự án hoặc `~/.gradle/gradle.properties`.
    Thuộc tính Gradle được ưu tiên. Không đưa cấu hình, khóa ký hay token vào Git.
-   Build và cài lại như trên. Gradle kiểm tra định dạng ID và chỉ đưa cờ bật/tắt
-   vào APK. Google Play tự xác định client Android bằng package và chữ ký, không
-   nhận ID như client web. Không cần client secret hay API key.
+   Build và cài lại như trên. APK chỉ chứa Client ID công khai. Với ID dạng
+   `PREFIX.apps.googleusercontent.com`, redirect được tạo tự động là
+   `com.googleusercontent.apps.PREFIX:/oauth2redirect` và mở lại Lynk Music.
+   Không cần nhập URI vào Console, tạo client Web, dùng loopback, client secret hay API key.
 7. Khi xe đã dừng, vào **Cài đặt → Kết nối Google**, chọn tài khoản thử và
-   cấp quyền. **Thư viện** dẫn đến Cài đặt, không tự mở hộp thoại Google.
+   cấp quyền trong trình duyệt. **Thư viện** dẫn đến Cài đặt, không tự mở trình duyệt.
    Kiểm tra **Đã thích trên YouTube**, **Danh sách YouTube** và thay đổi trái tim
    trên một bài, rồi đối chiếu trong YouTube. Dùng **Cài đặt → Đăng xuất** để trở
    về mục yêu thích cục bộ.
@@ -89,10 +91,11 @@ Không cấu hình thì **Thư viện** và **Cài đặt** không hiện tài k
 Ứng dụng đọc danh sách do tài khoản sở hữu và danh sách video đã thích (LL)
 qua YouTube Data API v3, gửi lượt thích/bỏ thích bằng `videos.rate`. Tìm kiếm,
 Khám phá và phát nhạc vẫn ẩn danh, không phải đề xuất cá nhân của YouTube Music.
-Token chỉ nằm trong bộ nhớ ứng dụng và chỉ dùng cho yêu cầu đến
-`youtube.googleapis.com`; không dùng cookie hay WebView. Lúc đăng xuất hoặc khi
-API trả 401, ứng dụng bỏ phiên và yêu cầu Google Play xóa token đã lưu đệm.
-Khi phiên kết thúc, kết nối lại từ Cài đặt. Hàng đợi, lịch sử và danh sách lưu
+Ứng dụng dùng OAuth Authorization Code với PKCE, không dùng cookie hay WebView.
+Access token chỉ ở bộ nhớ; refresh token lưu riêng tư và được mã hóa bằng Android
+Keystore. Ứng dụng làm mới token khi hết hạn hoặc thử làm mới một lần khi API
+trả 401. Khi đăng xuất, ứng dụng xóa token cục bộ nhưng không đăng xuất trình duyệt.
+Nếu phiên không còn hợp lệ, kết nối lại từ Cài đặt. Hàng đợi, lịch sử và danh sách lưu
 trên máy không bị xóa. Có thể [thu hồi quyền Google](https://myaccount.google.com/connections)
 riêng. Kiểm thử đơn vị dùng phản hồi giả, không cần tài khoản hoặc client ID.
 

@@ -24,7 +24,7 @@ import com.maxrave.kotlinytmusicscraper.Track
 import com.maxrave.simpmusic.ui.icon.*
 
 @Composable
-fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?) {
+fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAccess: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<Track?>(null) }
     val focus = LocalFocusManager.current
@@ -46,7 +46,8 @@ fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?) {
             }
             if (!narrow || !expanded) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Browser(model, shelf, access, compact, this@BoxWithConstraints.maxHeight, Modifier.weight(1f)) { adding = it }
+                    Browser(model, shelf, access, toggleAccess, compact, this@BoxWithConstraints.maxHeight,
+                        Modifier.weight(1f)) { adding = it }
                     if (narrow && !short && model.queue.isNotEmpty()) {
                         MiniPlayer(model) { expanded = true }
                     }
@@ -115,8 +116,10 @@ internal fun playingRow(rows: List<Track>, queue: List<Track>, index: Int): Int 
 }
 
 @Composable
-private fun Browser(model: MusicModel, shelf: Shelf, access: GoogleAccess?, compact: Boolean, height: Dp, modifier: Modifier,
-                    add: (Track) -> Unit) {
+private fun Browser(
+    model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAccess: () -> Unit,
+    compact: Boolean, height: Dp, modifier: Modifier, add: (Track) -> Unit,
+) {
     val section = model.section
     val local = model.listName
     val account = model.account
@@ -204,7 +207,7 @@ private fun Browser(model: MusicModel, shelf: Shelf, access: GoogleAccess?, comp
         }
 
         when {
-            section == Section.Settings -> Settings(model.library, shelf, account, access)
+            section == Section.Settings -> Settings(model.library, shelf, account, access, toggleAccess)
             showingLikes && account.loading -> Loading()
             showingLikes && account.loadFailed -> Empty("Không tải được lượt thích YouTube.") {
                 Choice("Thử lại", true, action = ::reload)
@@ -345,7 +348,9 @@ private fun AddDialog(song: Track, shelf: Shelf, model: MusicModel, close: () ->
 }
 
 @Composable
-private fun Settings(library: Library, shelf: Shelf, account: AccountLibrary, access: GoogleAccess?) {
+private fun Settings(
+    library: Library, shelf: Shelf, account: AccountLibrary, access: GoogleAccess?, toggleAccess: () -> Unit,
+) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (access != null) {
             Text("Tài khoản YouTube", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -356,7 +361,7 @@ private fun Settings(library: Library, shelf: Shelf, account: AccountLibrary, ac
                 account.connected -> "Đăng xuất"
                 access.busy -> "Đang kết nối…"
                 else -> "Kết nối Google"
-            }, true, action = access::toggle)
+            }, true, action = toggleAccess)
             HorizontalDivider()
         }
         Text("Giao diện", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
