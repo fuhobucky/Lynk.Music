@@ -43,7 +43,7 @@ fun Dashboard(model: MusicModel, shelf: Shelf) {
             if (!narrow || !expanded) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Browser(model, shelf, compact, Modifier.weight(1f)) { adding = it }
-                    if (narrow && model.queue.isNotEmpty() && this@BoxWithConstraints.maxHeight >= 310.dp) {
+                    if (narrow && model.queue.isNotEmpty()) {
                         MiniPlayer(model) { expanded = true }
                     }
                 }
