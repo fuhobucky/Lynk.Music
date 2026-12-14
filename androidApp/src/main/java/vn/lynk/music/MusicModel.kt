@@ -126,8 +126,9 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             try {
                 val page = YouTube.catalog(request.query, request.lists, request.album?.id, old.next)
                 val rows = if (request.album != null) page.tracks.filterNot { it.collection } else page.tracks
-                show(Results(request, (old.songs + rows).distinctBy { it.id },
-                    page.next?.takeIf { rows.isNotEmpty() && it != old.next }, busy = false))
+                val all = old.songs + rows
+                show(Results(request, if (request.album == null) all.distinctBy { it.id } else all,
+                    page.next?.takeIf { it != old.next }, busy = false))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -136,14 +137,14 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun open(track: Track, rows: List<Track>) {
+    fun open(track: Track, rows: List<Track>, index: Int = rows.indexOf(track)) {
         if (track.collection) {
             load(Request(album = track))
             return
         }
         val songs = rows.filterNot { it.collection }
         controller?.apply {
-            setMediaItems(songs.map(Track::item), songs.indexOf(track).coerceAtLeast(0), 0)
+            setMediaItems(songs.map(Track::item), rows.take(index.coerceAtLeast(0)).count { !it.collection }, 0)
             prepare()
             play()
         }

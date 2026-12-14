@@ -191,11 +191,11 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, modifier:
             })
             else -> key(title, result?.request, model.recent) {
                 LazyColumn(contentPadding = PaddingValues(vertical = if (compact) 6.dp else 16.dp)) {
-                    items(rows, key = { it.id }) { song ->
+                    itemsIndexed(rows, key = { i, song -> "$i:${song.id}" }) { i, song ->
                         val selected = model.queue.getOrNull(model.index)?.id == song.id
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(if (selected) palette.primaryContainer else Color.Transparent)
-                            .clickable { focus.clearFocus(); model.open(song, rows) }
+                            .clickable { focus.clearFocus(); model.open(song, rows, i) }
                             .padding(horizontal = 8.dp, vertical = if (compact) 6.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Cover(song, if (compact) 58.dp else 76.dp)

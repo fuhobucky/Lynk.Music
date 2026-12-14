@@ -65,7 +65,7 @@ val videoPattern = Regex("[a-zA-Z0-9_-]{11}")
 
 data class CatalogPage(val tracks: List<Track>, val next: String?)
 
-internal fun page(json: String): CatalogPage {
+internal fun page(json: String, playlist: Boolean = false): CatalogPage {
     val tracks = mutableListOf<Track>()
     var next: String? = null
     fun visit(node: JsonElement) {
@@ -84,7 +84,7 @@ internal fun page(json: String): CatalogPage {
         }
     }
     visit(JsonParser.parseString(json))
-    return CatalogPage(tracks.distinctBy { it.id }, next)
+    return CatalogPage(if (playlist) tracks else tracks.distinctBy { it.id }, next)
 }
 
 fun parseCatalog(json: String) = page(json).tracks
@@ -116,7 +116,7 @@ object YouTube {
         page(fetch(Request.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
             .header("Origin", ORIGIN).header("Referer", "$ORIGIN/")
             .header("User-Agent", YouTubeClient.USER_AGENT_WEB)
-            .post(body.toString().toRequestBody("application/json".toMediaType())).build()))
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()), playlist = browseId != null)
     }
 
     suspend fun getSkipSegments(videoId: String): List<Segment> {
