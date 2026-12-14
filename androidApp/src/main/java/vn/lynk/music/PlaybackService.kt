@@ -125,7 +125,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onEvents(player: Player, events: Player.Events) {
         if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queue = player.tracks()
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-            segments = emptyList()
+            if (current.value != player.currentMediaItem?.mediaId) segments = emptyList()
             current.value = player.currentMediaItem?.mediaId
         }
         if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
