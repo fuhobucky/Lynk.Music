@@ -55,6 +55,10 @@ class MusicTest {
         assertEquals(270300L, song.totalMs(270300))
         assertEquals(270300L, song.copy(duration = 0).totalMs(270300))
         assertEquals(0L, song.copy(duration = 0).totalMs(0))
+        val measured = song.copy(duration = 0).withPlaybackDuration(270300)
+        assertEquals(270, measured.duration)
+        assertEquals(270300L, measured.totalMs(270300))
+        assertEquals(song, song.withPlaybackDuration(270300))
     }
 
     @Test fun readsSongsInOrderAndKeepsPlaylistsSeparate() {

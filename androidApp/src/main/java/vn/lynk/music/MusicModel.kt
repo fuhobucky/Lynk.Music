@@ -19,6 +19,9 @@ data class Request(val query: String = "", val lists: Boolean = false, val album
 
 internal fun Track.totalMs(playbackMs: Long) = playbackMs.takeIf { it > 0 } ?: duration * 1000L
 
+internal fun Track.withPlaybackDuration(ms: Long) =
+    if (duration == 0 && ms >= 1000) copy(duration = (ms / 1000).toInt()) else this
+
 data class Results(
     val request: Request,
     val songs: List<Track> = emptyList(),
@@ -84,6 +87,10 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         if (reload) queue = player.tracks()
         index = player.currentMediaItemIndex
         durationMs = player.duration.coerceAtLeast(0L)
+        queue.getOrNull(index)?.let { track ->
+            val timed = track.withPlaybackDuration(durationMs)
+            if (timed != track) queue = queue.toMutableList().apply { set(index, timed) }
+        }
         failed = player.playerError != null
         waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
         playing = player.isPlaying || waiting
