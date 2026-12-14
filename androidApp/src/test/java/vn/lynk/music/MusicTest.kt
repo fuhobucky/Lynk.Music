@@ -56,6 +56,9 @@ class MusicTest {
         val json = """{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"a1234567890"},
              "title":{"runs":[{"text":"Unavailable"}]},"musicItemRendererDisplayPolicy":"MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"}}"""
         assertTrue(parseCatalog(json).isEmpty())
+        val filtered = page("""[$json,{"continuationCommand":{"token":"more"}}]""", playlist = true)
+        assertTrue(filtered.tracks.isEmpty())
+        assertEquals("more", filtered.next)
     }
 
     @Test fun preservesRepeatedTracksInPlaylistOrder() {

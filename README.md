@@ -9,7 +9,8 @@ không cần quyền hệ thống, Lynk Hub hay tài khoản. Có thể cài cù
 - Trong **Khám phá** hoặc **Tìm kiếm**, chọn bài để phát cả danh sách từ bài đó.
   Chạm biểu tượng thêm để lưu vào danh sách cá nhân, hoặc trái tim để lưu vào Thư viện.
 - Bên phải có trình phát, hàng đợi và lời đồng bộ (nếu có). Chạm dòng lời để tua.
-  Trên màn hình hẹp, chạm thanh phát phía dưới để mở trình phát.
+  Trên màn hình hẹp, chạm thanh phát phía dưới để mở trình phát. Khi chiều cao
+  dưới 310 dp, dùng nút nốt nhạc ở đầu thanh điều hướng.
 - **Cài đặt** có chế độ ngày, đêm hoặc theo hệ thống. SponsorBlock bật mặc định,
   có thể tắt. Không có EQ, phát video hoặc chuyển bài chồng âm.
 - Android MediaSession hỗ trợ phát, tạm dừng, chuyển bài và tua. Khi có hàng đợi
@@ -48,6 +49,52 @@ Lần đầu kiểm tra khởi động bằng MEDIA_PLAY, khôi phục bài, v�
 qua MediaController. Lần hai cần truy cập YouTube Music, kiểm tra tìm bài,
 mở danh sách và phát qua ExoPlayer. Lần ba đo vùng chạm tối thiểu 64 dp của
 năm nút điều khiển phát trên màn hình ngang 1920×720, 160 dpi.
+
+## Kết nối YouTube bằng Google OAuth (tùy chọn)
+
+Không cấu hình thì **Thư viện** và **Cài đặt** không hiện tài khoản.
+Để thử đồng bộ cần thiết bị có Dịch vụ Google Play và tài khoản có kênh YouTube.
+
+1. Trong [Google Cloud](https://console.cloud.google.com/projectcreate), tạo dự án
+   hoặc chọn dự án có sẵn. Dùng cùng dự án cho tất cả các bước bên dưới.
+2. Mở [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)
+   và chọn **Enable**.
+3. Vào [Google Auth Platform](https://console.cloud.google.com/auth/overview) →
+   **Get started**. Nhập tên ứng dụng, email hỗ trợ, chọn **External**, nhập
+   email liên hệ, xác nhận điều khoản và tạo màn hình đồng ý OAuth.
+   Trong [Audience](https://console.cloud.google.com/auth/audience), giữ trạng thái
+   **Testing** → **Test users** → **Add users** → nhập email Google của người thử → **Save**.
+4. Trong [Data Access](https://console.cloud.google.com/auth/scopes) → **Add or remove scopes**,
+   thêm `https://www.googleapis.com/auth/youtube.readonly` (đọc danh sách)
+   và `https://www.googleapis.com/auth/youtube` (quyền quản lý YouTube để thích/bỏ thích).
+   Chọn **Update** → **Save**. Trước khi phát hành rộng rãi, kiểm tra yêu cầu xác minh của Google.
+5. Trong [Clients](https://console.cloud.google.com/auth/clients) → **Create client** →
+   **Android**, nhập tên, package `vn.lynk.music` và SHA-1 chứng chỉ ký APK.
+   Bản debug đính kèm dùng `F8:D4:4F:87:DF:89:6A:07:BB:0B:2C:B0:9C:7B:50:DB:63:3F:CD:76`.
+   Nếu tự build, chạy `./gradlew :androidApp:signingReport` và dùng SHA-1 của
+   **debug** trên máy đó. Mỗi chữ ký khác cần client Android tương ứng.
+   Chọn **Create** và sao chép **Client ID**.
+6. Thêm `LYNK_GOOGLE_CLIENT_ID=<Client ID vừa sao chép>` (bỏ dấu ngoặc)
+   vào `local.properties` ở gốc dự án hoặc `~/.gradle/gradle.properties`.
+   Thuộc tính Gradle được ưu tiên. Không đưa cấu hình, khóa ký hay token vào Git.
+   Build và cài lại như trên. Gradle kiểm tra định dạng ID và chỉ đưa cờ bật/tắt
+   vào APK. Google Play tự xác định client Android bằng package và chữ ký, không
+   nhận ID như client web. Không cần client secret hay API key.
+7. Khi xe đã dừng, vào **Cài đặt → Kết nối Google**, chọn tài khoản thử và
+   cấp quyền. **Thư viện** dẫn đến Cài đặt, không tự mở hộp thoại Google.
+   Kiểm tra **Đã thích trên YouTube**, **Danh sách YouTube** và thay đổi trái tim
+   trên một bài, rồi đối chiếu trong YouTube. Dùng **Cài đặt → Đăng xuất** để trở
+   về mục yêu thích cục bộ.
+
+Ứng dụng đọc danh sách do tài khoản sở hữu và danh sách video đã thích (LL)
+qua YouTube Data API v3, gửi lượt thích/bỏ thích bằng `videos.rate`. Tìm kiếm,
+Khám phá và phát nhạc vẫn ẩn danh, không phải đề xuất cá nhân của YouTube Music.
+Token chỉ nằm trong bộ nhớ ứng dụng và chỉ dùng cho yêu cầu đến
+`youtube.googleapis.com`; không dùng cookie hay WebView. Lúc đăng xuất hoặc khi
+API trả 401, ứng dụng bỏ phiên và yêu cầu Google Play xóa token đã lưu đệm.
+Khi phiên kết thúc, kết nối lại từ Cài đặt. Hàng đợi, lịch sử và danh sách lưu
+trên máy không bị xóa. Có thể [thu hồi quyền Google](https://myaccount.google.com/connections)
+riêng. Kiểm thử đơn vị dùng phản hồi giả, không cần tài khoản hoặc client ID.
 
 ## Nguồn gốc và giấy phép
 

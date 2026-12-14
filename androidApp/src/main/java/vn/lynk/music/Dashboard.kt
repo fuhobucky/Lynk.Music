@@ -24,7 +24,7 @@ import com.maxrave.kotlinytmusicscraper.Track
 import com.maxrave.simpmusic.ui.icon.*
 
 @Composable
-fun Dashboard(model: MusicModel, shelf: Shelf) {
+fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<Track?>(null) }
     val focus = LocalFocusManager.current
@@ -46,7 +46,7 @@ fun Dashboard(model: MusicModel, shelf: Shelf) {
             }
             if (!narrow || !expanded) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Browser(model, shelf, compact, this@BoxWithConstraints.maxHeight, Modifier.weight(1f)) { adding = it }
+                    Browser(model, shelf, access, compact, this@BoxWithConstraints.maxHeight, Modifier.weight(1f)) { adding = it }
                     if (narrow && !short && model.queue.isNotEmpty()) {
                         MiniPlayer(model) { expanded = true }
                     }
@@ -104,22 +104,32 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, acti
 }
 
 @Composable
-private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: Dp, modifier: Modifier,
+private fun Browser(model: MusicModel, shelf: Shelf, access: GoogleAccess?, compact: Boolean, height: Dp, modifier: Modifier,
                     add: (Track) -> Unit) {
     val section = model.section
     val local = model.listName
-    val album = model.album
+    val account = model.account
+    val cloud = account.lists
+    val album = cloud?.takeIf { it.request.album != null } ?: model.album
     val title = album?.request?.album?.title ?: local ?: section.label
     var deleting by remember { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     val details = album != null || local != null
-    val result = album ?: when (section) {
+    val result = cloud ?: album ?: when (section) {
         Section.Search -> model.found
         Section.Explore -> model.home
         else -> null
     }
     val rows = result?.songs ?: if (local != null) shelf.playlists[local].orEmpty()
-        else if (model.recent) shelf.recent else shelf.likes
+        else if (model.recent) shelf.recent else if (account.connected) account.likes else shelf.likes
+    val showingLikes = section == Section.Library && account.connected && cloud == null && !model.recent
+    fun reload() {
+        when {
+            cloud != null -> account.browse(cloud.request.album)
+            showingLikes -> account.refresh()
+            result != null -> model.load(result.request)
+        }
+    }
 
     Column(modifier.fillMaxWidth().padding(horizontal = if (compact) 12.dp else 32.dp)) {
         val header = if (height < 230.dp) Modifier.heightIn(max = 76.dp).verticalScroll(rememberScrollState())
@@ -152,7 +162,7 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: D
                     if (details) Action(SimpIcons.ArrowBackIosNew, "Quay lại", model::back)
                     Text(title, Modifier.weight(1f), fontSize = if (compact) 27.sp else 36.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (result != null && !result.busy) Action(SimpIcons.Refresh, "Tải lại", { model.load(result.request) })
+                    if (result?.busy == false || showingLikes) Action(SimpIcons.Refresh, "Tải lại", ::reload)
                     if (local != null) Action(SimpIcons.Delete, "Xóa danh sách", { deleting = local })
                 }
                 if (!details && section == Section.Explore) {
@@ -162,17 +172,32 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: D
                         }
                     }
                 }
-                if (section == Section.Library) {
-                    Row {
-                        Choice("Yêu thích", !model.recent) { model.recent = false }
-                        Choice("Gần đây", model.recent) { model.recent = true }
+                if (section == Section.Library && !details) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        Choice(if (account.connected) "Đã thích trên YouTube" else "Yêu thích", !model.recent && cloud == null) {
+                            account.closeLists()
+                            model.recent = false
+                        }
+                        Choice("Gần đây", model.recent && cloud == null) {
+                            account.closeLists()
+                            model.recent = true
+                        }
+                        if (account.connected) {
+                            Choice("Danh sách YouTube", cloud != null) { account.browse() }
+                        } else if (access != null) {
+                            Choice("Kết nối trong Cài đặt", false) { model.select(Section.Settings) }
+                        }
                     }
                 }
             }
         }
 
         when {
-            section == Section.Settings -> Settings(model.library, shelf)
+            section == Section.Settings -> Settings(model.library, shelf, account, access)
+            showingLikes && account.loading -> Loading()
+            showingLikes && account.loadFailed -> Empty("Không tải được lượt thích YouTube.") {
+                Choice("Thử lại", true, action = ::reload)
+            }
             section == Section.Lists && local == null -> {
                 if (shelf.playlists.isEmpty()) Empty("Nhấn nút thêm bên cạnh bài hát để tạo danh sách phát.")
                 LazyColumn {
@@ -188,13 +213,14 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: D
                 }
             }
             result?.busy == true && rows.isEmpty() -> Loading()
-            result?.error == true && rows.isEmpty() -> Empty("Không tải được nhạc. Kiểm tra kết nối mạng.") {
-                Choice("Thử lại", true) { model.load(result.request) }
-            }
-            rows.isEmpty() && result?.next != null -> Choice("Xem thêm", true) {
+            rows.isEmpty() && result?.next != null -> Choice(if (result.error) "Thử lại" else "Xem thêm", true) {
                 model.load(result.request, result)
             }
+            result?.error == true && rows.isEmpty() -> Empty("Không tải được nhạc. Kiểm tra kết nối mạng.") {
+                Choice("Thử lại", true, action = ::reload)
+            }
             rows.isEmpty() -> Empty(when {
+                cloud != null -> "Danh sách YouTube trống."
                 section == Section.Library && !model.recent -> "Nhấn trái tim để lưu bài hát yêu thích."
                 section == Section.Library -> "Các bài đã nghe sẽ hiện ở đây."
                 local != null -> "Danh sách chưa có bài hát."
@@ -207,7 +233,11 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: D
                         val selected = model.queue.getOrNull(model.index)?.id == song.id
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(if (selected) palette.primaryContainer else Color.Transparent)
-                            .clickable { focus.clearFocus(); model.open(song, rows, i) }
+                            .clickable {
+                                focus.clearFocus()
+                                if (cloud != null && song.collection) account.browse(song)
+                                else model.open(song, rows, i)
+                            }
                             .padding(horizontal = 8.dp, vertical = if (compact) 6.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Cover(song, if (compact) 58.dp else 76.dp)
@@ -217,7 +247,7 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: D
                             } else {
                                 if (!compact && song.duration > 0) Text(clock(song.duration * 1000L),
                                     color = palette.onSurfaceVariant, fontSize = 18.sp, modifier = Modifier.padding(end = 12.dp))
-                                Heart(model.library, shelf, song)
+                                Heart(model, shelf, song)
                                 if (local == null) Action(SimpIcons.PlaylistAdd, "Thêm vào danh sách", { add(song) })
                                 else Action(SimpIcons.Delete, "Bỏ khỏi danh sách", { model.library.remove(local, song) })
                             }
@@ -268,10 +298,13 @@ fun Empty(text: String, action: @Composable () -> Unit = {}) {
 }
 
 @Composable
-fun Heart(library: Library, shelf: Shelf, song: Track) {
-    val liked = shelf.likes.any { it.id == song.id }
+fun Heart(model: MusicModel, shelf: Shelf, song: Track) {
+    val account = model.account
+    val liked = (if (account.connected) account.likes else shelf.likes).any { it.id == song.id }
     Action(if (liked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
-        if (liked) "Bỏ yêu thích" else "Yêu thích", { library.like(song) }, active = liked)
+        if (liked) "Bỏ yêu thích" else "Yêu thích", {
+            if (account.connected) account.toggle(song) else model.library.like(song)
+        }, enabled = !account.loading && !account.loadFailed && song.id !in account.pending, active = liked)
 }
 
 @Composable
@@ -298,8 +331,20 @@ private fun AddDialog(song: Track, shelf: Shelf, model: MusicModel, close: () ->
 }
 
 @Composable
-private fun Settings(library: Library, shelf: Shelf) {
+private fun Settings(library: Library, shelf: Shelf, account: AccountLibrary, access: GoogleAccess?) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (access != null) {
+            Text("Tài khoản YouTube", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (account.connected) "Trái tim cập nhật lượt thích trên YouTube. Danh sách cá nhân vẫn lưu trên máy."
+                else "Chỉ kết nối khi xe đã dừng. Xem danh sách và đồng bộ lượt thích trên YouTube.",
+                fontSize = 17.sp, color = palette.onSurfaceVariant)
+            Choice(when {
+                account.connected -> "Đăng xuất"
+                access.busy -> "Đang kết nối…"
+                else -> "Kết nối Google"
+            }, true, action = access::toggle)
+            HorizontalDivider()
+        }
         Text("Giao diện", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             listOf(null to "Hệ thống", false to "Ngày", true to "Đêm").forEach { (mode, name) ->
@@ -317,7 +362,7 @@ private fun Settings(library: Library, shelf: Shelf) {
             Switch(shelf.sponsorBlock, onCheckedChange = null)
         }
         HorizontalDivider()
-        Text("Lynk Music  ·  2.8.0", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Lynk Music  ·  ${BuildConfig.VERSION_NAME}", fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Phát triển từ SimpMusic của Maxrave và cộng đồng. Giấy phép GNU GPL v3. Lời bài hát từ LRCLIB.",
             color = palette.onSurfaceVariant, fontSize = 17.sp)
     }

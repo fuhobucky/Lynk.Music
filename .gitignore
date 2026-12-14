@@ -11,3 +11,5 @@ local.properties
 *.log
 .env*
 *.pem
+google-services.json
+client_secret*.json

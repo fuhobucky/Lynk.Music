@@ -26,6 +26,7 @@ data class Results(
 )
 
 class MusicModel(app: Application) : AndroidViewModel(app) {
+    val account = AccountLibrary(viewModelScope) { clearGoogleAccess(app, it) }
     val library = (app as MusicApp).library
     private val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
     private val future = MediaController.Builder(app, token).buildAsync()
@@ -91,6 +92,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun select(next: Section) {
+        account.closeLists()
         section = next
         jobs.remove("album")?.cancel()
         album = null
@@ -99,6 +101,8 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     fun back() {
         when {
+            account.lists?.request?.album != null -> account.browse()
+            account.lists != null -> account.closeLists()
             album != null -> { jobs.remove("album")?.cancel(); album = null }
             listName != null -> listName = null
             else -> select(Section.Explore)

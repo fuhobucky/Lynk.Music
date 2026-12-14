@@ -45,11 +45,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         immersive()
+        val access = if (BuildConfig.GOOGLE_ENABLED) GoogleAccess(this, model.account) else null
         setContent {
+            val message = model.account.message
+            LaunchedEffect(message) {
+                if (message != null) {
+                    android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
+                    model.account.message = null
+                }
+            }
             val shelf by model.library.state.collectAsStateWithLifecycle()
             MaterialTheme(colorScheme = if (shelf.night ?: isSystemInDarkTheme()) night else day) {
                 Surface(Modifier.fillMaxSize(), color = palette.background) {
-                    Dashboard(model, shelf)
+                    Dashboard(model, shelf, access)
                 }
             }
         }

@@ -115,7 +115,7 @@ private fun NowPlaying(song: Track, model: MusicModel, shelf: Shelf, compact: Bo
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Cover(song, minOf(this@BoxWithConstraints.maxWidth * .28f, this@BoxWithConstraints.maxHeight * .9f))
                 Info(song.title, song.artist, compact)
-                Heart(model.library, shelf, song)
+                Heart(model, shelf, song)
             }
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -129,7 +129,7 @@ private fun NowPlaying(song: Track, model: MusicModel, shelf: Shelf, compact: Bo
                         Text(song.artist, color = palette.onSurfaceVariant, fontSize = if (compact) 18.sp else 22.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Heart(model.library, shelf, song)
+                    Heart(model, shelf, song)
                 }
             }
         }
