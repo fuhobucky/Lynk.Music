@@ -207,7 +207,7 @@ class AccountTest {
         GoogleAccess(AccountLibrary(this, fake { 200 to "{}" }), Store("PREF=x")) {}.also { assertFalse(it.signingIn) }
     }
 
-    @Test fun historyConsentIsResetOnSignOutAndBeforeSavingAnotherAccount() = runBlocking {
+    @Test fun historyConsentIsResetOnSignOutAndBeforeSavingAnotherAccount() = runBlocking<Unit> {
         val store = Store(cookie)
         val account = AccountLibrary(this, fake { 200 to "{}" })
         var historyEnabled = true
@@ -221,6 +221,20 @@ class AccountTest {
         assertTrue(access.onSignedIn("SAPISID=other-fixture"))
         assertFalse(historyEnabled)
         assertTrue(account.connected)
+        account.disconnect()
+    }
+
+    @Test fun playbackExpiryDisconnectsTheVisibleAccount() = runBlocking {
+        val store = Store(cookie)
+        val account = AccountLibrary(this, fake { 200 to "{}" })
+        var webCleared = false
+        val access = GoogleAccess(account, store) { webCleared = true }
+        assertTrue(account.connected)
+        store.clear()
+        access.onStoredSessionExpired()
+        assertFalse(account.connected)
+        assertTrue(webCleared)
+        assertTrue(account.message.orEmpty().contains("đã hết hạn"))
     }
 
     private suspend fun await(done: () -> Boolean) = withTimeout(5000) {

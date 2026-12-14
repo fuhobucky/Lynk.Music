@@ -99,8 +99,13 @@ class YouTubeData(
 
     internal suspend fun playbackTracking(cookie: String, video: String, cpn: String, playlist: String?): HistoryTracking? {
         require(videoPattern.matches(video))
-        return historyCall(accountRequest(cookie, "player", historyPlayerBody(video, cpn, playlist))) {
-            if (it.isSuccessful) parseHistoryTracking(it.body.string()) else null
+        return historyCall(accountRequest(cookie, "player", historyPlayerBody(video, cpn, playlist))) { response ->
+            if (response.code == 401 || response.code == 403) throw AuthorizationExpired()
+            if (!response.isSuccessful) null else {
+                val json = response.body.string()
+                if (loggedOut(json)) throw AuthorizationExpired()
+                parseHistoryTracking(json)
+            }
         }
     }
 

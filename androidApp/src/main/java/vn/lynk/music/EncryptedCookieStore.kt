@@ -27,6 +27,8 @@ internal class EncryptedCookieStore(context: Context) : CookieStore {
     private val aad = "youtube-music-cookie".toByteArray()
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
+    @Volatile var expiredRevision: Long? = null
+        private set
 
     init {
         context.deleteSharedPreferences("google_oauth")
@@ -44,6 +46,7 @@ internal class EncryptedCookieStore(context: Context) : CookieStore {
         } else throw IOException("No session storage key")
 
     override fun read(): String? {
+        if (expiredRevision == revision.value) return null
         val saved = preferences.getString("cookie", null) ?: return null
         return runCatching {
             val pair = saved.split(':', limit = 2).map(Base64.getDecoder()::decode)
@@ -61,13 +64,21 @@ internal class EncryptedCookieStore(context: Context) : CookieStore {
         val encoder = Base64.getEncoder()
         val saved = encoder.encodeToString(cipher.iv) + ":" + encoder.encodeToString(cipher.doFinal(cookie.toByteArray()))
         if (!preferences.edit().putString("cookie", saved).commit()) throw IOException("Cannot save YouTube session")
+        expiredRevision = null
         changes.update { it + 1 }
     }
 
-    override fun clear() {
+    override fun clear() = clear(expired = false)
+
+    fun expire(expectedRevision: Long) {
+        if (revision.value == expectedRevision) clear(expired = true)
+    }
+
+    private fun clear(expired: Boolean) {
         try {
             if (!preferences.edit().clear().commit()) keyStore().deleteEntry(alias)
         } finally {
+            expiredRevision = if (expired) changes.value + 1 else null
             changes.update { it + 1 }
         }
     }

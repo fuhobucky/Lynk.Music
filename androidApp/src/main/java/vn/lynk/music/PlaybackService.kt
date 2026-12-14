@@ -90,7 +90,10 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                     val cookie = withContext(Dispatchers.IO) { runCatching { store.read() }.getOrNull() }
                         ?.takeIf(::hasYouTubeLogin) ?: return@collectLatest
                     coroutineScope {
-                        history = PlaybackHistory(this, YouTubeData(), cookie) {
+                        history = PlaybackHistory(this, YouTubeData(), cookie, onExpired = {
+                            library.clearYouTubeHistoryConsent()
+                            runCatching { store.expire(revision) }
+                        }) {
                             revision == store.revision.value && library.state.value.sendYouTubeHistory
                         }
                         try {

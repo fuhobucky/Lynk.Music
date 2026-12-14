@@ -78,6 +78,12 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        viewModelScope.launch {
+            val store = musicApp.youtubeSession
+            store.revision.collect { revision ->
+                if (revision == store.expiredRevision) googleAccess.onStoredSessionExpired()
+            }
+        }
         future.addListener({
             if (!future.isCancelled) {
                 controller = runCatching { future.get() }.getOrNull()?.also {

@@ -37,6 +37,12 @@ class GoogleAccess internal constructor(
         runCatching(clearWeb)
     }
 
+    internal fun onStoredSessionExpired() {
+        if (!account.connected) return
+        account.sessionExpired()
+        runCatching(clearWeb)
+    }
+
     fun toggle() {
         if (account.connected) {
             account.disconnect()

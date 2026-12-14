@@ -94,13 +94,17 @@ class AccountLibrary(
             } catch (e: Exception) {
                 ensureActive()
                 if (e is AuthorizationExpired) {
-                    disconnect()
-                    message = "Phiên YouTube đã hết hạn. Kết nối lại trong Cài đặt."
+                    sessionExpired()
                     clearSession?.invoke()
                     staticToken?.let(expired)
                 } else onError()
             }
         }
+    }
+
+    internal fun sessionExpired() {
+        disconnect()
+        message = "Phiên YouTube đã hết hạn. Kết nối lại trong Cài đặt."
     }
 
     fun refresh() {

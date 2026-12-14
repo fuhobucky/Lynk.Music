@@ -31,7 +31,7 @@ class HistoryTrackingTest {
         assertNull(parseHistoryTracking(fixture.replace("/api/stats/atr", "/unexpected"))?.atr)
     }
 
-    private fun api(requests: MutableList<Request>, playerResponse: Int = 200) =
+    private fun api(requests: MutableList<Request>, playerResponse: Int = 200, playerBody: String = fixture) =
         YouTubeData(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
@@ -39,7 +39,7 @@ class HistoryTrackingTest {
             Response.Builder().request(request).protocol(Protocol.HTTP_2)
                 .code(if (isPlayer) playerResponse else 204).message("fixture")
                 .header("Location", "https://example.org")
-                .body((if (isPlayer) fixture else "").toResponseBody()).build()
+                .body((if (isPlayer) playerBody else "").toResponseBody()).build()
         }.build()) { 1_700_000_000L }
 
     @Test fun sendsPlayerPlaybackWatchtimeAndAtrWithSameNonceAndPlaylist() = runBlocking {
@@ -95,5 +95,21 @@ class HistoryTrackingTest {
             reporter.finish()
         }
         assertEquals(listOf("/youtubei/v1/player"), requests.map { it.url.encodedPath })
+    }
+
+    @Test fun rejectedPlayerSessionNotifiesExpiryAndDoesNotSendStatistics() = runBlocking {
+        val loggedOut = """{"responseContext":{"serviceTrackingParams":[
+            {"params":[{"key":"logged_in","value":"0"}]}]}}"""
+        for ((code, body) in listOf(401 to "", 403 to "", 200 to loggedOut)) {
+            val requests = Collections.synchronizedList(mutableListOf<Request>())
+            var expired = false
+            coroutineScope {
+                val reporter = PlaybackHistory(this, api(requests, code, body), cookie, onExpired = { expired = true }) { true }
+                reporter.playing(video, null, 0)
+                reporter.finish()
+            }
+            assertTrue(expired)
+            assertEquals(listOf("/youtubei/v1/player"), requests.map { it.url.encodedPath })
+        }
     }
 }

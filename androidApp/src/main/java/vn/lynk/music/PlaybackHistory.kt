@@ -10,6 +10,7 @@ internal class PlaybackHistory(
     private val scope: CoroutineScope,
     private val api: YouTubeData,
     private val cookie: String,
+    private val onExpired: () -> Unit = {},
     private val validSession: () -> Boolean,
 ) {
     private var active: Listen? = null
@@ -63,6 +64,8 @@ internal class PlaybackHistory(
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (_: AuthorizationExpired) {
+                    if (validSession()) onExpired()
                 } catch (_: Exception) {
                 } finally {
                     updates.cancel()
