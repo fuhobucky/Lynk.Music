@@ -1,6 +1,7 @@
 package com.maxrave.kotlinytmusicscraper.extractor
 
 import android.util.Log as Logger
+import javax.net.ssl.HttpsURLConnection
 import dev.maxrave.pipepipe.extractor.NewPipe
 import dev.maxrave.pipepipe.extractor.ServiceList
 import dev.maxrave.pipepipe.extractor.services.youtube.YoutubeApiDecoder
@@ -19,8 +20,16 @@ class Extractor {
     private val faradayDecoder = FaradayJsDecoder()
 
     init {
-        NewPipe.init(newPipeDownloader)
-        BraveNewPipe.init(braveNewPipeDownloader)
+        // PipePipe initialization changes process-wide HTTPS defaults.
+        val factory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        val verifier = HttpsURLConnection.getDefaultHostnameVerifier()
+        try {
+            NewPipe.init(newPipeDownloader)
+            BraveNewPipe.init(braveNewPipeDownloader)
+        } finally {
+            HttpsURLConnection.setDefaultSSLSocketFactory(factory)
+            HttpsURLConnection.setDefaultHostnameVerifier(verifier)
+        }
         YoutubeApiDecoder.setLocalDecoder(faradayDecoder)
     }
 

@@ -17,7 +17,7 @@ private val order = listOf(251, 140, 250, 249, 139)
 
 @UnstableApi
 fun audioFactory(): DataSource.Factory {
-    val extractor by lazy { Extractor() }
+    val extractor = Extractor()
     val urls = android.util.LruCache<String, AudioUrl>(10)
     val client = OkHttpClient.Builder().addInterceptor { chain ->
         chain.proceed(chain.request()).also { if (it.code == 403 || it.code == 410) urls.evictAll() }
