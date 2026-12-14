@@ -191,6 +191,9 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: D
             result?.error == true && rows.isEmpty() -> Empty("Không tải được nhạc. Kiểm tra kết nối mạng.") {
                 Choice("Thử lại", true) { model.load(result.request) }
             }
+            rows.isEmpty() && result?.next != null -> Choice("Xem thêm", true) {
+                model.load(result.request, result)
+            }
             rows.isEmpty() -> Empty(when {
                 section == Section.Library && !model.recent -> "Nhấn trái tim để lưu bài hát yêu thích."
                 section == Section.Library -> "Các bài đã nghe sẽ hiện ở đây."
