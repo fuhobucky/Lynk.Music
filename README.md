@@ -35,16 +35,19 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
 Kiểm thử trên máy ảo Android 9 riêng, không dùng thiết bị có dữ liệu cá nhân.
-Chạy hai lần độc lập để tách nguồn WAV kiểm thử khỏi luồng mạng thật:
+Chạy từng chế độ độc lập để tách nguồn WAV kiểm thử khỏi luồng mạng thật.
+Mỗi lần chạy bỏ qua các ca thuộc chế độ khác:
 
 ```sh
 ./gradlew :androidApp:connectedDebugAndroidTest
 ./gradlew :androidApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.live=true
+./gradlew :androidApp:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.bounds=true
 ```
 
 Lần đầu kiểm tra khởi động bằng MEDIA_PLAY, khôi phục bài, vị trí và điều khiển
 qua MediaController. Lần hai cần truy cập YouTube Music, kiểm tra tìm bài,
-mở danh sách và phát qua ExoPlayer.
+mở danh sách và phát qua ExoPlayer. Lần ba đo vùng chạm tối thiểu 64 dp của
+năm nút điều khiển phát trên màn hình ngang 1920×720, 160 dpi.
 
 ## Nguồn gốc và giấy phép
 

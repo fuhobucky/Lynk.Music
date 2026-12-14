@@ -53,7 +53,7 @@ class PlaybackTest {
     }
 
     @Test fun coldMediaPlayRestoresPlaylistAndTransport() {
-        assumeTrue(!live)
+        assumeTrue(!live && InstrumentationRegistry.getArguments().getString("bounds") != "true")
         val factory = app.audioSource
         app.audioSource = DataSource.Factory { ByteArrayDataSource(wav()) }
         val pref = app.getSharedPreferences("playback", Context.MODE_PRIVATE)
