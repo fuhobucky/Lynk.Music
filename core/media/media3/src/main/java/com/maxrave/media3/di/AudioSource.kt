@@ -9,19 +9,22 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.maxrave.kotlinytmusicscraper.extractor.Extractor
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
 import com.maxrave.kotlinytmusicscraper.videoPattern
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.IOException
 
 private data class AudioUrl(val uri: Uri, val created: Long)
 private val order = listOf(251, 140, 250, 249, 139)
 
+internal fun invalidateFailedStreams(invalidate: () -> Unit) = Interceptor { chain ->
+    chain.proceed(chain.request()).also { if (!it.isSuccessful) invalidate() }
+}
+
 @UnstableApi
 fun audioFactory(): DataSource.Factory {
     val extractor = Extractor()
     val urls = android.util.LruCache<String, AudioUrl>(10)
-    val client = OkHttpClient.Builder().addInterceptor { chain ->
-        chain.proceed(chain.request()).also { if (it.code == 403 || it.code == 410) urls.evictAll() }
-    }.build()
+    val client = OkHttpClient.Builder().addInterceptor(invalidateFailedStreams(urls::evictAll)).build()
     val upstream = OkHttpDataSource.Factory(client).setUserAgent(YouTubeClient.USER_AGENT_WEB)
     return ResolvingDataSource.Factory(upstream) { spec ->
         val id = spec.uri.lastPathSegment

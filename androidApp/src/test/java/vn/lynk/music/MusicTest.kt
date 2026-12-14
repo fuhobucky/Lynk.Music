@@ -1,11 +1,31 @@
 package vn.lynk.music
 
 import com.maxrave.kotlinytmusicscraper.*
+import com.maxrave.media3.di.invalidateFailedStreams
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.simpmusic.lyrics.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class MusicTest {
+    @Test fun cdnFailuresInvalidateCachedUrlsBeforeRetry() {
+        for (status in listOf(200, 206, 400, 403, 404, 410, 416, 429, 500, 503)) {
+            var cached = true
+            val client = OkHttpClient.Builder()
+                .addInterceptor(invalidateFailedStreams { cached = false })
+                .addInterceptor { chain ->
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2)
+                        .code(status).message("fake").body("".toResponseBody()).build()
+                }.build()
+            val request = okhttp3.Request.Builder().url("https://cdn.example.invalid/audio").build()
+            client.newCall(request).execute().use { assertEquals(status, it.code) }
+            assertEquals("HTTP $status", status in 200..299, cached)
+        }
+    }
+
     @Test fun lyricMatchUsesMillisecondsAcrossSecondBoundary() {
         val versions = """[{"duration":270.1,"syncedLyrics":"[00:01]Radio"},
             {"duration":271.1,"syncedLyrics":"[00:12]Live"}]"""
