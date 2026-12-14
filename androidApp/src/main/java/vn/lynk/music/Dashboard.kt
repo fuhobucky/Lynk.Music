@@ -103,6 +103,17 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, acti
     }
 }
 
+internal fun playingRow(rows: List<Track>, queue: List<Track>, index: Int): Int {
+    val current = queue.getOrNull(index) ?: return -1
+    var position = 0
+    for ((row, track) in rows.withIndex()) {
+        if (track.collection) continue
+        if (position == index) return if (track.id == current.id) row else -1
+        position++
+    }
+    return -1
+}
+
 @Composable
 private fun Browser(model: MusicModel, shelf: Shelf, access: GoogleAccess?, compact: Boolean, height: Dp, modifier: Modifier,
                     add: (Track) -> Unit) {
@@ -228,9 +239,12 @@ private fun Browser(model: MusicModel, shelf: Shelf, access: GoogleAccess?, comp
                 else -> "Không tìm thấy bài hát."
             })
             else -> key(title, result?.request, model.recent) {
+                val selectedRow = remember(rows, model.queue, model.index) {
+                    playingRow(rows, model.queue, model.index)
+                }
                 LazyColumn(contentPadding = PaddingValues(vertical = if (compact) 6.dp else 16.dp)) {
                     itemsIndexed(rows, key = { i, song -> "$i:${song.id}" }) { i, song ->
-                        val selected = model.queue.getOrNull(model.index)?.id == song.id
+                        val selected = i == selectedRow
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(if (selected) palette.primaryContainer else Color.Transparent)
                             .clickable {

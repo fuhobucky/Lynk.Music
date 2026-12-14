@@ -11,6 +11,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MusicTest {
+    @Test fun onlyThePlayingOccurrenceIsSelectedIgnoringCollectionRows() {
+        val a = Track("a1234567890", "Mưa")
+        val b = Track("b1234567890", "Nắng")
+        val queue = listOf(a, b, a)
+        val rows = listOf(a, Track("VLabc", "Nhạc", collection = true), b, a)
+        assertEquals(0, playingRow(rows, queue, 0))
+        assertEquals(2, playingRow(rows, queue, 1))
+        assertEquals(3, playingRow(rows, queue, 2))
+        assertEquals(-1, playingRow(rows, queue, -1))
+        assertEquals(-1, playingRow(listOf(b), queue, 0))
+        assertEquals(-1, playingRow(rows.take(2), queue, 2))
+    }
+
     @Test fun cdnFailuresInvalidateCachedUrlsBeforeRetry() {
         for (status in listOf(200, 206, 400, 403, 404, 410, 416, 429, 500, 503)) {
             var cached = true
