@@ -45,4 +45,10 @@ class MusicTest {
         assertEquals(0, restore(Resume(queue, -1, -50).encode())!!.index)
         assertEquals(0L, restore(Resume(queue, 0, -50).encode())!!.position)
     }
+
+    @Test fun playlistUsesTrackContinuationInsteadOfRecommendations() {
+        val json = """{"musicPlaylistShelfRenderer":{"continuations":[{"nextContinuationData":{"continuation":"tracks"}}]},
+            "related":{"continuationCommand":{"token":"suggestions"}}}"""
+        assertEquals("tracks", page(json).next)
+    }
 }

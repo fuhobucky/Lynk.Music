@@ -73,8 +73,8 @@ internal fun page(json: String): CatalogPage {
                 when (key) {
                     "musicResponsiveListItemRenderer", "musicTwoRowItemRenderer" ->
                         value.asJsonObject.toTrack()?.let(tracks::add)
-                    "continuationCommand" -> next = value.asJsonObject.text("token")
-                    "nextContinuationData" -> next = value.asJsonObject.text("continuation")
+                    "continuationCommand" -> if (next == null) next = value.asJsonObject.text("token")
+                    "nextContinuationData" -> if (next == null) next = value.asJsonObject.text("continuation")
                     "menu", "header", "responseContext", "overlay", "frameworkUpdates" -> Unit
                     else -> visit(value)
                 }
