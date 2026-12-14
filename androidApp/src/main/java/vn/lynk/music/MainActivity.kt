@@ -1,6 +1,5 @@
 package vn.lynk.music
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -47,7 +46,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         immersive()
         val access = model.googleAccess
-        consumeOAuthRedirect(intent)
         setContent {
             val message = model.account.message
             LaunchedEffect(message) {
@@ -59,21 +57,9 @@ class MainActivity : ComponentActivity() {
             val shelf by model.library.state.collectAsStateWithLifecycle()
             MaterialTheme(colorScheme = if (shelf.night ?: isSystemInDarkTheme()) night else day) {
                 Surface(Modifier.fillMaxSize(), color = palette.background) {
-                    Dashboard(model, shelf, access) { access?.toggle(::startActivity) }
+                    Dashboard(model, shelf, access, access::toggle)
                 }
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        consumeOAuthRedirect(intent)
-    }
-
-    private fun consumeOAuthRedirect(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) {
-            model.googleAccess?.onRedirect(intent)
-            intent.data = null
         }
     }
 }

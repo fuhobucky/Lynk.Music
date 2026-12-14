@@ -32,7 +32,7 @@ data class Results(
 
 class MusicModel(app: Application) : AndroidViewModel(app) {
     val account = AccountLibrary(viewModelScope)
-    val googleAccess = if (BuildConfig.GOOGLE_CLIENT_ID.isNotEmpty()) GoogleAccess(app, account, viewModelScope) else null
+    val googleAccess = GoogleAccess(account, EncryptedCookieStore(app))
     val library = (app as MusicApp).library
     private val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
     private val future = MediaController.Builder(app, token).buildAsync()

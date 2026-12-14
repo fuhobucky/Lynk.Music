@@ -28,6 +28,10 @@ fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAcce
     var expanded by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<Track?>(null) }
     val focus = LocalFocusManager.current
+    if (access?.signingIn == true) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) { YouTubeLogin(access) }
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val short = this@BoxWithConstraints.maxHeight < 310.dp
         val narrow = this@BoxWithConstraints.maxWidth < 820.dp || short
@@ -199,7 +203,7 @@ private fun Browser(
                         if (account.connected) {
                             Choice("Danh sách YouTube", cloud != null) { account.browse() }
                         } else if (access != null) {
-                            Choice("Kết nối trong Cài đặt", false) { model.select(Section.Settings) }
+                            Choice("Đăng nhập trong Cài đặt", false) { model.select(Section.Settings) }
                         }
                     }
                 }
@@ -355,13 +359,9 @@ private fun Settings(
         if (access != null) {
             Text("Tài khoản YouTube", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(if (account.connected) "Trái tim cập nhật lượt thích trên YouTube. Danh sách cá nhân vẫn lưu trên máy."
-                else "Chỉ kết nối khi xe đã dừng. Xem danh sách và đồng bộ lượt thích trên YouTube.",
+                else "Chỉ đăng nhập khi xe đã dừng. Xem danh sách và đồng bộ lượt thích trên YouTube Music.",
                 fontSize = 17.sp, color = palette.onSurfaceVariant)
-            Choice(when {
-                account.connected -> "Đăng xuất"
-                access.busy -> "Đang kết nối…"
-                else -> "Kết nối Google"
-            }, true, action = toggleAccess)
+            Choice(if (account.connected) "Đăng xuất" else "Đăng nhập YouTube Music", true, action = toggleAccess)
             HorizontalDivider()
         }
         Text("Giao diện", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)

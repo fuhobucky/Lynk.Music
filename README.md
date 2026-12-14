@@ -50,56 +50,22 @@ qua MediaController. Lần hai cần truy cập YouTube Music, kiểm tra tìm b
 mở danh sách và phát qua ExoPlayer. Lần ba đo vùng chạm tối thiểu 64 dp của
 năm nút điều khiển phát trên màn hình ngang 1920×720, 160 dpi.
 
-## Kết nối YouTube bằng trình duyệt (tùy chọn)
+## Đăng nhập YouTube Music (tùy chọn)
 
-Không cấu hình thì **Thư viện** và **Cài đặt** không hiện tài khoản.
-Thiết bị cần trình duyệt hệ thống và tài khoản có kênh YouTube; không cần Dịch vụ Google Play.
+Giống SimpMusic: **Cài đặt → Đăng nhập YouTube Music** mở trang đăng nhập Google trong
+WebView của ứng dụng. Khi trang chuyển về `music.youtube.com`, ứng dụng lấy phiên
+YouTube Music (cookie), mã hóa bằng Android Keystore và lưu riêng tư trên máy, rồi
+xóa cookie của WebView. Không cần Google Play/microG, Client ID hay API key.
 
-1. Trong [Google Cloud](https://console.cloud.google.com/projectcreate), tạo dự án
-   hoặc chọn dự án có sẵn. Dùng cùng dự án cho tất cả các bước bên dưới.
-2. Mở [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)
-   và chọn **Enable**.
-3. Vào [Google Auth Platform](https://console.cloud.google.com/auth/overview) →
-   **Get started**. Nhập tên ứng dụng, email hỗ trợ, chọn **External**, nhập
-   email liên hệ, xác nhận điều khoản và tạo màn hình đồng ý OAuth.
-   Trong [Audience](https://console.cloud.google.com/auth/audience), giữ trạng thái
-   **Testing** → **Test users** → **Add users** → nhập email Google của người thử → **Save**.
-4. Trong [Data Access](https://console.cloud.google.com/auth/scopes) → **Add or remove scopes**,
-   thêm `https://www.googleapis.com/auth/youtube.readonly` (đọc danh sách)
-   và `https://www.googleapis.com/auth/youtube` (quyền quản lý YouTube để thích/bỏ thích).
-   Chọn **Update** → **Save**. Trước khi phát hành rộng rãi, kiểm tra yêu cầu xác minh của Google.
-5. Trong [Clients](https://console.cloud.google.com/auth/clients) → **Create client** →
-   **Android**, nhập tên, package `vn.lynk.music` và SHA-1 chứng chỉ ký APK.
-   Chạy `./gradlew :androidApp:signingReport` và dùng SHA-1 của biến thể sẽ cài
-   (**debug** nếu dùng APK debug). Mỗi chữ ký khác cần client Android tương ứng.
-   Chọn **Create**. Mở lại client, vào **Advanced Settings**, bật
-   **Enable custom URI scheme** rồi lưu. Tùy chọn này tắt mặc định và phải có
-   trên client. Sao chép **Client ID**.
-6. Thêm `LYNK_GOOGLE_CLIENT_ID=<Client ID vừa sao chép>` (bỏ dấu ngoặc)
-   vào `local.properties` ở gốc dự án hoặc `~/.gradle/gradle.properties`.
-   Thuộc tính Gradle được ưu tiên. Không đưa cấu hình, khóa ký hay token vào Git.
-   Build và cài lại như trên. APK chỉ chứa Client ID công khai. Với ID dạng
-   `PREFIX.apps.googleusercontent.com`, redirect được tạo tự động là
-   `com.googleusercontent.apps.PREFIX:/oauth2redirect` và mở lại Lynk Music.
-   Không cần nhập URI vào Console, tạo client Web, dùng loopback, client secret hay API key.
-7. Khi xe đã dừng, vào **Cài đặt → Kết nối Google**, chọn tài khoản thử và
-   cấp quyền trong trình duyệt. **Thư viện** dẫn đến Cài đặt, không tự mở trình duyệt.
-   Kiểm tra **Đã thích trên YouTube**, **Danh sách YouTube** và thay đổi trái tim
-   trên một bài, rồi đối chiếu trong YouTube. Dùng **Cài đặt → Đăng xuất** để trở
-   về mục yêu thích cục bộ.
+Khi đã đăng nhập, **Thư viện** hiện **Đã thích trên YouTube** và **Danh sách YouTube**;
+trái tim gửi thích/bỏ thích lên tài khoản (`like/like`, `like/removelike`). Các yêu cầu
+tài khoản gửi tới `music.youtube.com/youtubei/v1` kèm cookie và `SAPISIDHASH`.
+Tìm kiếm, Khám phá và phát nhạc vẫn ẩn danh.
 
-Ứng dụng đọc danh sách do tài khoản sở hữu và danh sách video đã thích (LL)
-qua YouTube Data API v3, gửi lượt thích/bỏ thích bằng `videos.rate`. Tìm kiếm,
-Khám phá và phát nhạc vẫn ẩn danh, không phải đề xuất cá nhân của YouTube Music.
-Ứng dụng dùng OAuth Authorization Code với PKCE, không dùng cookie hay WebView.
-Access token chỉ ở bộ nhớ; refresh token lưu riêng tư và được mã hóa bằng Android
-Keystore. Dữ liệu xác minh lượt đăng nhập cũng được mã hóa để có thể mở lại ứng
-dụng từ trình duyệt sau khi Android đóng tiến trình; lượt đăng nhập hết hạn sau 10 phút.
-Ứng dụng làm mới token khi hết hạn hoặc thử làm mới một lần khi API
-trả 401. Khi đăng xuất, ứng dụng xóa token cục bộ nhưng không đăng xuất trình duyệt.
-Nếu phiên không còn hợp lệ, kết nối lại từ Cài đặt. Hàng đợi, lịch sử và danh sách lưu
-trên máy không bị xóa. Có thể [thu hồi quyền Google](https://myaccount.google.com/connections)
-riêng. Kiểm thử đơn vị dùng phản hồi giả, không cần tài khoản hoặc client ID.
+Chỉ đăng nhập khi xe đã dừng. **Cài đặt → Đăng xuất** xóa phiên đã lưu và dữ liệu
+WebView. Phiên hết hạn hoặc bị Google đăng xuất thì ứng dụng trở về chế độ ẩn danh;
+đăng nhập lại từ Cài đặt. Phiên không bao giờ được ghi log hay gửi đi nơi khác.
+Kiểm thử đơn vị dùng phản hồi giả, không cần tài khoản.
 
 ## Nguồn gốc và giấy phép
 
