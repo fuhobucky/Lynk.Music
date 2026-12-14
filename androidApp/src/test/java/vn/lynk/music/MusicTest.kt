@@ -1,0 +1,48 @@
+package vn.lynk.music
+
+import com.maxrave.kotlinytmusicscraper.*
+import org.simpmusic.lyrics.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class MusicTest {
+    @Test fun readsSongsInOrderAndKeepsPlaylistsSeparate() {
+        val songs = parseCatalog("""{"contents":[
+          {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"a1234567890"},
+            "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Mưa"}]}}},
+              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hà"},{"text":" • "},{"text":"3:21"}]}}}]}},
+          {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Mới"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLabc"}}}},
+          {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Nắng"}]},"navigationEndpoint":{"watchEndpoint":{"videoId":"b1234567890"}}}}
+        ]}""")
+        assertEquals(listOf("Mưa", "Mới", "Nắng"), songs.map { it.title })
+        assertEquals("Hà", songs.first().artist)
+        assertEquals(201, songs.first().duration)
+        assertEquals(listOf(false,true,false), songs.map { it.collection })
+    }
+
+    @Test fun lyricsHandleMultipleTimestampsAndFractionalSeconds() {
+        val lines = parseLrc("[ar:Test]\n[00:03.05][00:01.2]Xin chào\n[00:02.345]Hà Nội\n[00:04.0]")
+        assertEquals(listOf(1200L, 2345L, 3050L), lines.map { it.ms })
+        assertEquals(-1, lines.activeAt(50))
+        assertEquals(1, lines.activeAt(2345))
+    }
+
+    @Test fun skipOnlyActionableSegmentsAndNotTheBoundary() {
+        val segments = parseSegments("""[{"actionType":"skip","segment":[2.5,7]},
+            {"actionType":"mute","segment":[10,20]},{"actionType":"skip","segment":[8,3]}]""")
+        assertNull(segments.skipTo(2400))
+        assertEquals(7000L, segments.skipTo(2500))
+        assertNull(segments.skipTo(7000))
+        assertNull(segments.skipTo(11000))
+    }
+
+    @Test fun queueRestoresTrackAndPositionWithoutSignedUrls() {
+        val queue = listOf(Track("a1234567890","Mưa"), Track("b1234567890","Nắng"))
+        val state = Resume(queue, 1, 4321)
+        assertEquals(state, restore(state.encode()))
+        assertNull(restore("bad"))
+        assertNull(restore(Resume(emptyList(), 0, 0).encode()))
+        assertEquals(0, restore(Resume(queue, -1, -50).encode())!!.index)
+        assertEquals(0L, restore(Resume(queue, 0, -50).encode())!!.position)
+    }
+}

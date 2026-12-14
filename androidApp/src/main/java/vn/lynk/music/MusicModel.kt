@@ -1,0 +1,168 @@
+package vn.lynk.music
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.maxrave.kotlinytmusicscraper.*
+import kotlinx.coroutines.*
+
+enum class Section(val label: String) {
+    Explore("Khám phá"), Search("Tìm kiếm"), Library("Thư viện"), Lists("Danh sách"), Settings("Cài đặt")
+}
+
+data class Request(val query: String = "", val lists: Boolean = false, val album: Track? = null)
+
+data class Results(
+    val request: Request,
+    val songs: List<Track> = emptyList(),
+    val next: String? = null,
+    val busy: Boolean = true,
+    val error: Boolean = false,
+)
+
+class MusicModel(app: Application) : AndroidViewModel(app) {
+    val library = (app as MusicApp).library
+    private val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+    private val future = MediaController.Builder(app, token).buildAsync()
+    var controller by mutableStateOf<MediaController?>(null)
+        private set
+    var section by mutableStateOf(Section.Explore)
+        private set
+    var search by mutableStateOf("")
+    var listName by mutableStateOf<String?>(null)
+    var recent by mutableStateOf(false)
+    var home by mutableStateOf(Results(Request("Nhạc Việt")))
+        private set
+    var found by mutableStateOf(Results(Request(), busy = false))
+        private set
+    var album by mutableStateOf<Results?>(null)
+        private set
+    var queue by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var index by mutableIntStateOf(0)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var waiting by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var shuffle by mutableStateOf(false)
+        private set
+    var repeat by mutableIntStateOf(0)
+        private set
+
+    private val jobs = mutableMapOf<String, Job>()
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) =
+            refresh(player, events.contains(Player.EVENT_TIMELINE_CHANGED))
+    }
+
+    init {
+        future.addListener({
+            if (!future.isCancelled) {
+                controller = runCatching { future.get() }.getOrNull()?.also {
+                    it.addListener(listener)
+                    refresh(it)
+                }
+            }
+        }, app.mainExecutor)
+        load(home.request)
+    }
+
+    private fun refresh(player: Player, reload: Boolean = true) {
+        if (reload) queue = player.tracks()
+        index = player.currentMediaItemIndex
+        failed = player.playerError != null
+        waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+        playing = player.isPlaying || waiting
+        shuffle = player.shuffleModeEnabled
+        repeat = player.repeatMode
+    }
+
+    override fun onCleared() {
+        controller?.removeListener(listener)
+        MediaController.releaseFuture(future)
+    }
+
+    fun select(next: Section) {
+        section = next
+        jobs.remove("album")?.cancel()
+        album = null
+        listName = null
+    }
+
+    fun back() {
+        when {
+            album != null -> { jobs.remove("album")?.cancel(); album = null }
+            listName != null -> listName = null
+            else -> select(Section.Explore)
+        }
+    }
+
+
+    fun load(request: Request, more: Results? = null) {
+        val key = when {
+            request.album != null -> "album"
+            section == Section.Search -> "search"
+            else -> "home"
+        }
+        fun show(value: Results) {
+            when (key) {
+                "album" -> album = value
+                "home" -> home = value
+                else -> found = value
+            }
+        }
+        jobs.remove(key)?.cancel()
+        val old = more ?: Results(request)
+        show(old.copy(busy = true, error = false))
+        jobs[key] = viewModelScope.launch {
+            try {
+                val page = YouTube.catalog(request.query, request.lists, request.album?.id, old.next)
+                val rows = if (request.album != null) page.tracks.filterNot { it.collection } else page.tracks
+                show(Results(request, (old.songs + rows).distinctBy { it.id },
+                    page.next?.takeIf { rows.isNotEmpty() && it != old.next }, busy = false))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                show(old.copy(busy = false, error = true))
+            }
+        }
+    }
+
+    fun open(track: Track, rows: List<Track>) {
+        if (track.collection) {
+            load(Request(album = track))
+            return
+        }
+        val songs = rows.filterNot { it.collection }
+        controller?.apply {
+            setMediaItems(songs.map(Track::item), songs.indexOf(track).coerceAtLeast(0), 0)
+            prepare()
+            play()
+        }
+    }
+
+    fun toggle() {
+        val player = controller ?: return
+        if (playing) player.pause() else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.play()
+        }
+    }
+
+    fun goTo(i: Int) {
+        controller?.apply {
+            seekToDefaultPosition(i)
+            if (playbackState == Player.STATE_IDLE) prepare()
+            play()
+        }
+    }
+}
