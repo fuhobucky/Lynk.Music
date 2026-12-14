@@ -105,8 +105,10 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
             if (controller.uid != applicationInfo.uid) {
-                result.setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                    .remove(Player.COMMAND_SET_MEDIA_ITEM).remove(Player.COMMAND_CHANGE_MEDIA_ITEMS).build())
+                val commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                    .remove(Player.COMMAND_SET_MEDIA_ITEM).remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                if (!controller.isTrusted) commands.remove(Player.COMMAND_GET_TIMELINE)
+                result.setAvailablePlayerCommands(commands.build())
             }
             return result.build()
         }
