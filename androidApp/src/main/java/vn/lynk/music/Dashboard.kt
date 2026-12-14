@@ -29,21 +29,25 @@ fun Dashboard(model: MusicModel, shelf: Shelf) {
     var adding by remember { mutableStateOf<Track?>(null) }
     val focus = LocalFocusManager.current
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val narrow = this@BoxWithConstraints.maxWidth < 820.dp || this@BoxWithConstraints.maxHeight < 310.dp
+        val short = this@BoxWithConstraints.maxHeight < 310.dp
+        val narrow = this@BoxWithConstraints.maxWidth < 820.dp || short
         val compact = this@BoxWithConstraints.maxHeight < 520.dp || this@BoxWithConstraints.maxWidth < 1240.dp
         BackHandler((expanded && narrow) || model.section != Section.Explore || model.album != null) {
             if (expanded && narrow) expanded = false else model.back()
         }
         Row(Modifier.fillMaxSize()) {
-            Rail(model.section, compact, this@BoxWithConstraints.maxHeight) {
+            val showPlayer: (() -> Unit)? = if (short && !expanded && model.queue.isNotEmpty()) {
+                { focus.clearFocus(); expanded = true }
+            } else null
+            Rail(model.section, compact, this@BoxWithConstraints.maxHeight, showPlayer) {
                 focus.clearFocus()
                 expanded = false
                 model.select(it)
             }
             if (!narrow || !expanded) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Browser(model, shelf, compact, Modifier.weight(1f)) { adding = it }
-                    if (narrow && model.queue.isNotEmpty()) {
+                    Browser(model, shelf, compact, this@BoxWithConstraints.maxHeight, Modifier.weight(1f)) { adding = it }
+                    if (narrow && !short && model.queue.isNotEmpty()) {
                         MiniPlayer(model) { expanded = true }
                     }
                 }
@@ -59,12 +63,13 @@ fun Dashboard(model: MusicModel, shelf: Shelf) {
 }
 
 @Composable
-private fun Rail(selected: Section, compact: Boolean, height: Dp, select: (Section) -> Unit) {
+private fun Rail(selected: Section, compact: Boolean, height: Dp, showPlayer: (() -> Unit)?, select: (Section) -> Unit) {
     val icons = listOf(SimpIcons.Home, SimpIcons.Search, SimpIcons.LibraryMusic, SimpIcons.QueueMusic, SimpIcons.Settings)
     Column(Modifier.fillMaxHeight().width(if (compact) 84.dp else 136.dp)
         .background(palette.surface).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (height < 400.dp) 0.dp else 8.dp)) {
+        if (showPlayer != null) Action(SimpIcons.MusicNote, "Mở trình phát", showPlayer, filled = true)
         if (height >= 480.dp) {
             Box(Modifier.height(if (height >= 600.dp) 104.dp else 72.dp), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.lynk), "Lynk Music", Modifier.size(56.dp))
@@ -99,7 +104,7 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, acti
 }
 
 @Composable
-private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, modifier: Modifier,
+private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, height: Dp, modifier: Modifier,
                     add: (Track) -> Unit) {
     val section = model.section
     val local = model.listName
@@ -117,47 +122,51 @@ private fun Browser(model: MusicModel, shelf: Shelf, compact: Boolean, modifier:
         else if (model.recent) shelf.recent else shelf.likes
 
     Column(modifier.fillMaxWidth().padding(horizontal = if (compact) 12.dp else 32.dp)) {
-        if (section == Section.Search && !details) {
-            var lists by rememberSaveable { mutableStateOf(model.found.request.lists) }
-            fun submit() {
-                if (model.search.isBlank()) return
-                focus.clearFocus()
-                model.load(Request(model.search.trim(), lists))
-            }
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(model.search, { model.search = it }, Modifier.weight(1f).heightIn(min = 64.dp),
-                    singleLine = true, shape = RoundedCornerShape(16.dp),
-                    textStyle = LocalTextStyle.current.copy(fontSize = 22.sp),
-                    placeholder = { Text("Bài hát, nghệ sĩ…", fontSize = 19.sp) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }),
-                    trailingIcon = { if (model.search.isNotBlank()) Action(SimpIcons.Close, "Xóa", { model.search = "" }) })
-                Action(SimpIcons.Search, "Tìm", { submit() }, enabled = model.search.isNotBlank(), active = true)
-            }
-            Row(Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState())) {
-                listOf("Bài hát", "Danh sách phát").forEachIndexed { index, label ->
-                    Choice(label, lists == (index == 1)) { lists = index == 1; submit() }
+        val header = if (height < 230.dp) Modifier.heightIn(max = 76.dp).verticalScroll(rememberScrollState())
+            else Modifier
+        Column(header) {
+            if (section == Section.Search && !details) {
+                var lists by rememberSaveable { mutableStateOf(model.found.request.lists) }
+                fun submit() {
+                    if (model.search.isBlank()) return
+                    focus.clearFocus()
+                    model.load(Request(model.search.trim(), lists))
                 }
-            }
-        } else {
-            Row(Modifier.height(if (compact) 68.dp else 92.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (details) Action(SimpIcons.ArrowBackIosNew, "Quay lại", model::back)
-                Text(title, Modifier.weight(1f), fontSize = if (compact) 27.sp else 36.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (result != null && !result.busy) Action(SimpIcons.Refresh, "Tải lại", { model.load(result.request) })
-                if (local != null) Action(SimpIcons.Delete, "Xóa danh sách", { deleting = local })
-            }
-            if (!details && section == Section.Explore) {
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("Nhạc Việt", "Bolero", "Acoustic", "Nhạc trẻ", "").forEach {
-                        Choice(it.ifEmpty { "YouTube Music" }, model.home.request.query == it) { model.load(Request(it)) }
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(model.search, { model.search = it }, Modifier.weight(1f).heightIn(min = 64.dp),
+                        singleLine = true, shape = RoundedCornerShape(16.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 22.sp),
+                        placeholder = { Text("Bài hát, nghệ sĩ…", fontSize = 19.sp) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submit() }),
+                        trailingIcon = { if (model.search.isNotBlank()) Action(SimpIcons.Close, "Xóa", { model.search = "" }) })
+                    Action(SimpIcons.Search, "Tìm", { submit() }, enabled = model.search.isNotBlank(), active = true)
+                }
+                Row(Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState())) {
+                    listOf("Bài hát", "Danh sách phát").forEachIndexed { index, label ->
+                        Choice(label, lists == (index == 1)) { lists = index == 1; submit() }
                     }
                 }
-            }
-            if (section == Section.Library) {
-                Row {
-                    Choice("Yêu thích", !model.recent) { model.recent = false }
-                    Choice("Gần đây", model.recent) { model.recent = true }
+            } else {
+                Row(Modifier.height(if (compact) 68.dp else 92.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (details) Action(SimpIcons.ArrowBackIosNew, "Quay lại", model::back)
+                    Text(title, Modifier.weight(1f), fontSize = if (compact) 27.sp else 36.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (result != null && !result.busy) Action(SimpIcons.Refresh, "Tải lại", { model.load(result.request) })
+                    if (local != null) Action(SimpIcons.Delete, "Xóa danh sách", { deleting = local })
+                }
+                if (!details && section == Section.Explore) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("Nhạc Việt", "Bolero", "Acoustic", "Nhạc trẻ", "").forEach {
+                            Choice(it.ifEmpty { "YouTube Music" }, model.home.request.query == it) { model.load(Request(it)) }
+                        }
+                    }
+                }
+                if (section == Section.Library) {
+                    Row {
+                        Choice("Yêu thích", !model.recent) { model.recent = false }
+                        Choice("Gần đây", model.recent) { model.recent = true }
+                    }
                 }
             }
         }
