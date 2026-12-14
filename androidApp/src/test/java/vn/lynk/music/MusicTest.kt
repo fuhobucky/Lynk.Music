@@ -6,11 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MusicTest {
+    @Test fun lyricMatchUsesMillisecondsAcrossSecondBoundary() {
+        val versions = """[{"duration":270.1,"syncedLyrics":"[00:01]Radio"},
+            {"duration":271.1,"syncedLyrics":"[00:12]Live"}]"""
+        assertEquals("Live", selectLyrics(versions, 270900).single().text)
+        assertEquals("Radio", selectLyrics(versions, 270100).single().text)
+    }
+
     @Test fun lyricsChooseRecordingByPlaybackDurationWhenMetadataOmitsIt() {
         val song = Track("a1234567890", "Mưa")
         val versions = """[{"duration":200,"syncedLyrics":"[00:01]Radio"},
             {"duration":270,"syncedLyrics":"[00:12]Live"}]"""
-        assertEquals("Live", selectLyrics(versions, song.withPlaybackDuration(270300).duration).single().text)
+        assertEquals("Live", selectLyrics(versions, song.withPlaybackDuration(270300).duration * 1000L).single().text)
         assertEquals(200, song.copy(duration = 200).withPlaybackDuration(270300).duration)
         assertEquals(song, song.withPlaybackDuration(-1))
     }

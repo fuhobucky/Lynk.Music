@@ -21,21 +21,21 @@ fun parseLrc(body: String): List<Line> = body.lineSequence().flatMap { line ->
 
 fun List<Line>.activeAt(ms: Long) = indexOfLast { it.ms <= ms }
 
-suspend fun lyrics(song: Track): List<Line> {
+suspend fun lyrics(song: Track, durationMs: Long): List<Line> {
     val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
         .addQueryParameter("track_name", song.title)
         .apply { if (song.artist.isNotBlank()) addQueryParameter("artist_name", song.artist) }
         .build()
     val json = fetch(Request.Builder().url(url).header("User-Agent", "LynkMusic/2.8.0").build())
-    return selectLyrics(json, song.duration)
+    return selectLyrics(json, durationMs)
 }
 
-internal fun selectLyrics(json: String, duration: Int): List<Line> {
+internal fun selectLyrics(json: String, durationMs: Long): List<Line> {
     val result = JsonParser.parseString(json).asJsonArray.map { it.asJsonObject }
         .filter { it["syncedLyrics"]?.isJsonPrimitive == true }
         .minByOrNull {
-            if (duration <= 0) 0 else it["duration"]?.takeIf { value -> value.isJsonPrimitive }
-                ?.asDouble?.toInt()?.let { seconds -> abs(seconds - duration) } ?: Int.MAX_VALUE
+            if (durationMs <= 0) 0.0 else it["duration"]?.takeIf { value -> value.isJsonPrimitive }
+                ?.asString?.toDoubleOrNull()?.let { seconds -> abs(seconds * 1000 - durationMs) } ?: Double.MAX_VALUE
         }
     return parseLrc(result?.get("syncedLyrics")?.asString.orEmpty())
 }
