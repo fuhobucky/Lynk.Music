@@ -36,8 +36,9 @@ data class Results(
 class MusicModel(app: Application) : AndroidViewModel(app) {
     private val musicApp = app as MusicApp
     val account = AccountLibrary(viewModelScope)
-    val googleAccess = GoogleAccess(account, musicApp.youtubeSession)
     val library = musicApp.library
+    val googleAccess = GoogleAccess(account, musicApp.youtubeSession,
+        resetHistoryConsent = library::clearYouTubeHistoryConsent)
     private val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
     private val future = MediaController.Builder(app, token).buildAsync()
     var controller by mutableStateOf<MediaController?>(null)

@@ -40,6 +40,8 @@ class Library(context: Context) {
         copy(recent = (listOf(track) + recent.filterNot { it.id == track.id }).take(60))
     }
 
+    fun clearYouTubeHistoryConsent() = update { copy(sendYouTubeHistory = false) }
+
     fun add(name: String, track: Track) = update {
         val songs = playlists[name].orEmpty()
         copy(playlists = playlists + (name to (songs + track).distinctBy { it.id }))

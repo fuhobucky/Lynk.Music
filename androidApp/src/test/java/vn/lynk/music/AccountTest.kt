@@ -207,6 +207,22 @@ class AccountTest {
         GoogleAccess(AccountLibrary(this, fake { 200 to "{}" }), Store("PREF=x")) {}.also { assertFalse(it.signingIn) }
     }
 
+    @Test fun historyConsentIsResetOnSignOutAndBeforeSavingAnotherAccount() = runBlocking {
+        val store = Store(cookie)
+        val account = AccountLibrary(this, fake { 200 to "{}" })
+        var historyEnabled = true
+        val access = GoogleAccess(account, store, resetHistoryConsent = { historyEnabled = false }) {}
+        assertTrue(historyEnabled)
+        access.toggle()
+        assertFalse(historyEnabled)
+        assertNull(store.saved)
+        historyEnabled = true
+        access.toggle()
+        assertTrue(access.onSignedIn("SAPISID=other-fixture"))
+        assertFalse(historyEnabled)
+        assertTrue(account.connected)
+    }
+
     private suspend fun await(done: () -> Boolean) = withTimeout(5000) {
         while (!done()) delay(10)
     }

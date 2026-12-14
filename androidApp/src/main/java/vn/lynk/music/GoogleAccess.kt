@@ -16,6 +16,7 @@ internal fun clearWebSession() {
 class GoogleAccess internal constructor(
     private val account: AccountLibrary,
     private val store: CookieStore,
+    private val resetHistoryConsent: () -> Unit = {},
     private val clearWeb: () -> Unit = ::clearWebSession,
 ) {
     var signingIn by mutableStateOf(false)
@@ -31,6 +32,7 @@ class GoogleAccess internal constructor(
     }, ::forget)
 
     private fun forget() {
+        resetHistoryConsent()
         runCatching { store.clear() }.onFailure { account.message = "Không thể xóa phiên YouTube đã lưu." }
         runCatching(clearWeb)
     }
@@ -51,6 +53,7 @@ class GoogleAccess internal constructor(
     internal fun onSignedIn(cookie: String): Boolean {
         if (!signingIn || !hasYouTubeLogin(cookie)) return false
         signingIn = false
+        resetHistoryConsent()
         runCatching { store.write(cookie) }.onFailure {
             account.message = "Không lưu được phiên YouTube; cần đăng nhập lại sau khi mở lại ứng dụng."
         }
