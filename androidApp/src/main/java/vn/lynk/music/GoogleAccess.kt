@@ -18,8 +18,7 @@ class GoogleAccess internal constructor(
     private val scope: CoroutineScope,
 ) {
     private val oauth = GoogleOAuth(BuildConfig.GOOGLE_CLIENT_ID,
-        EncryptedRefreshStore(app, BuildConfig.GOOGLE_CLIENT_ID), SystemClock::elapsedRealtime)
-    private var pending: OAuthAttempt? = null
+        EncryptedOAuthStore(app, BuildConfig.GOOGLE_CLIENT_ID), SystemClock::elapsedRealtime)
     var busy by mutableStateOf(false)
         private set
 
@@ -38,19 +37,19 @@ class GoogleAccess internal constructor(
     fun toggle(openBrowser: (Intent) -> Unit) {
         if (busy) return
         if (account.connected) {
-            pending = null
             account.disconnect()
             clearTokens()
             return
         }
-        val attempt = oauth.newAttempt()
-        pending = attempt
         try {
+            val attempt = oauth.newAttempt()
             openBrowser(Intent(Intent.ACTION_VIEW, Uri.parse(oauth.authorizationUrl(attempt).toString()))
                 .addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
-            pending = null
+            runCatching { oauth.cancelAttempt() }
             account.message = "Không tìm thấy trình duyệt để kết nối Google."
+        } catch (_: Exception) {
+            account.message = "Không thể bắt đầu kết nối Google."
         }
     }
 
@@ -58,9 +57,11 @@ class GoogleAccess internal constructor(
         val uri = intent.data ?: return
         if (intent.action != Intent.ACTION_VIEW || !uri.isHierarchical || uri.scheme != oauth.scheme ||
             uri.encodedAuthority != null || uri.encodedPath != GOOGLE_CALLBACK_PATH || uri.encodedFragment != null) return
-        val attempt = pending ?: return
-        if (uri.getQueryParameters("state").singleOrNull() != attempt.state) return
-        pending = null
+        val state = uri.getQueryParameters("state").singleOrNull() ?: return
+        val attempt = runCatching { oauth.acceptRedirect(state) }.getOrElse {
+            account.message = "Không thể khôi phục yêu cầu kết nối Google."
+            return
+        } ?: return
         val code = uri.getQueryParameters("code").singleOrNull()?.takeIf(String::isNotBlank)
         if (uri.getQueryParameter("error") != null || code == null) {
             account.message = "Kết nối Google đã bị hủy hoặc chưa được cấp quyền."

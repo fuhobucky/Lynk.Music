@@ -93,7 +93,9 @@ qua YouTube Data API v3, gửi lượt thích/bỏ thích bằng `videos.rate`. 
 Khám phá và phát nhạc vẫn ẩn danh, không phải đề xuất cá nhân của YouTube Music.
 Ứng dụng dùng OAuth Authorization Code với PKCE, không dùng cookie hay WebView.
 Access token chỉ ở bộ nhớ; refresh token lưu riêng tư và được mã hóa bằng Android
-Keystore. Ứng dụng làm mới token khi hết hạn hoặc thử làm mới một lần khi API
+Keystore. Dữ liệu xác minh lượt đăng nhập cũng được mã hóa để có thể mở lại ứng
+dụng từ trình duyệt sau khi Android đóng tiến trình; lượt đăng nhập hết hạn sau 10 phút.
+Ứng dụng làm mới token khi hết hạn hoặc thử làm mới một lần khi API
 trả 401. Khi đăng xuất, ứng dụng xóa token cục bộ nhưng không đăng xuất trình duyệt.
 Nếu phiên không còn hợp lệ, kết nối lại từ Cài đặt. Hàng đợi, lịch sử và danh sách lưu
 trên máy không bị xóa. Có thể [thu hồi quyền Google](https://myaccount.google.com/connections)

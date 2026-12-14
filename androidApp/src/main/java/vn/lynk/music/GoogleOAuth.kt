@@ -20,6 +20,7 @@ import kotlin.coroutines.coroutineContext
 
 internal const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
 internal const val GOOGLE_CALLBACK_PATH = "/oauth2redirect"
+private const val ATTEMPT_WINDOW_MS = 10 * 60_000L
 
 internal fun pkceChallenge(verifier: String): String =
     Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -27,18 +28,23 @@ internal fun pkceChallenge(verifier: String): String =
     )
 
 internal class OAuthAttempt(val state: String, val verifier: String)
+internal class PendingOAuthAttempt(val attempt: OAuthAttempt, val startedAt: Long)
 
-internal interface RefreshTokenStore {
+internal interface OAuthStore {
     fun read(): String?
     fun write(token: String)
+    fun readAttempt(): PendingOAuthAttempt?
+    fun writeAttempt(pending: PendingOAuthAttempt)
+    fun clearAttempt()
     fun clear()
 }
 
 internal class GoogleOAuth(
     private val clientId: String,
-    private val store: RefreshTokenStore,
+    private val store: OAuthStore,
     private val now: () -> Long,
     client: OkHttpClient = OkHttpClient(),
+    private val wallClock: () -> Long = System::currentTimeMillis,
 ) {
     val scheme = clientId.split('.').asReversed().joinToString(".")
     private val redirect = "$scheme:$GOOGLE_CALLBACK_PATH"
@@ -53,8 +59,21 @@ internal class GoogleOAuth(
 
     fun newAttempt(): OAuthAttempt {
         fun nonce() = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
-        return OAuthAttempt(nonce(), nonce())
+        return OAuthAttempt(nonce(), nonce()).also { store.writeAttempt(PendingOAuthAttempt(it, wallClock())) }
     }
+
+    fun acceptRedirect(state: String?): OAuthAttempt? {
+        val pending = store.readAttempt() ?: return null
+        if (wallClock() - pending.startedAt !in 0 until ATTEMPT_WINDOW_MS) {
+            store.clearAttempt()
+            return null
+        }
+        if (state != pending.attempt.state) return null
+        store.clearAttempt()
+        return pending.attempt
+    }
+
+    fun cancelAttempt() = store.clearAttempt()
 
     fun authorizationUrl(attempt: OAuthAttempt): HttpUrl =
         "https://accounts.google.com/o/oauth2/v2/auth".toHttpUrl().newBuilder()

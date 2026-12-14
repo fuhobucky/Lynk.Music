@@ -10,10 +10,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GoogleOAuthTest {
-    private class Store(var saved: String? = null) : RefreshTokenStore {
+    private class Store(var saved: String? = null) : OAuthStore {
+        private var pending: PendingOAuthAttempt? = null
         override fun read() = saved
         override fun write(token: String) { saved = token }
-        override fun clear() { saved = null }
+        override fun readAttempt() = pending
+        override fun writeAttempt(pending: PendingOAuthAttempt) { this.pending = pending }
+        override fun clearAttempt() { pending = null }
+        override fun clear() { saved = null; clearAttempt() }
     }
 
     private var clock = 0L
@@ -32,7 +36,7 @@ class GoogleOAuthTest {
             Response.Builder().request(request).protocol(Protocol.HTTP_2).message("fake")
                 .code(code).body(json.toResponseBody()).build()
         }.build()
-        return GoogleOAuth(clientId, store, { clock }, client)
+        return GoogleOAuth(clientId, store, { clock }, client, { clock })
     }
 
     @Test fun pkceUsesRfc7636ChallengeAndDoesNotSendVerifierToBrowser() {
@@ -94,5 +98,26 @@ class GoogleOAuthTest {
             auth.accessToken()
             fail("Revoked refresh token must fail")
         } catch (_: AuthorizationExpired) {}
+    }
+
+    @Test fun callbackMatchesThePersistedAttemptAfterRecreationAndConsumesItOnce() {
+        val store = Store()
+        val first = oauth(store) { error("No exchange") }.newAttempt()
+        val restored = oauth(store) { error("No exchange") }
+        assertNull(restored.acceptRedirect("different-state"))
+        assertEquals(first.verifier, restored.acceptRedirect(first.state)?.verifier)
+        assertNull(restored.acceptRedirect(first.state))
+    }
+
+    @Test fun expiredOrClearedAttemptsCannotBeResumed() {
+        val store = Store()
+        val auth = oauth(store) { error("No exchange") }
+        val expired = auth.newAttempt()
+        clock += 600_000
+        assertNull(auth.acceptRedirect(expired.state))
+        assertNull(store.readAttempt())
+        val cleared = auth.newAttempt()
+        auth.clear()
+        assertNull(auth.acceptRedirect(cleared.state))
     }
 }
