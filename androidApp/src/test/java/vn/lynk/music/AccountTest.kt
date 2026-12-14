@@ -50,6 +50,18 @@ class AccountTest {
         assertEquals(Track("PL1", "Nhạc", collection = true), api.playlists("test-only").single())
     }
 
+    @Test fun placeholderNamesDoNotHideOwnedPlaylists() = runBlocking {
+        val api = fake { req ->
+            val title = "Private video"
+            if (req.url.pathSegments.last() == "playlists")
+                200 to """{"items":[{"id":"PL1","snippet":{"title":"$title"}}]}"""
+            else 200 to """{"items":[{"snippet":{"title":"$title","resourceId":{"videoId":"b1234567890"}}},$item]}"""
+        }
+        val playlist = api.playlists("test-only").single()
+        assertEquals("Private video", playlist.title)
+        assertEquals(listOf(song), api.items("test-only", playlist.id))
+    }
+
     @Test fun likesChangeOnlyAfterSuccessAndClearOnSignOut() = runBlocking {
         val ratings = mutableListOf<String>()
         val api = fake { req ->

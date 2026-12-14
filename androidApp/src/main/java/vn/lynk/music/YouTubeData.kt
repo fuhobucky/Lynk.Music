@@ -53,12 +53,13 @@ class YouTubeData(client: OkHttpClient = OkHttpClient()) {
                 val json = entry.asJsonObject
                 val snippet = json.getAsJsonObject("snippet") ?: continue
                 val title = snippet["title"]?.asString ?: continue
-                if (title == "Deleted video" || title == "Private video") continue
                 val image = snippet.getAsJsonObject("thumbnails")?.getAsJsonObject("high")
                     ?.get("url")?.asString?.takeIf { it.startsWith("https://") }.orEmpty()
                 if (playlist == null) {
                     rows += Track(json["id"].asString, title, image = image, collection = true)
                 } else {
+                    if (!snippet.has("videoOwnerChannelId") && !snippet.has("videoOwnerChannelTitle") &&
+                        (title == "Deleted video" || title == "Private video")) continue
                     val id = snippet.getAsJsonObject("resourceId")?.get("videoId")?.asString ?: continue
                     if (videoPattern.matches(id)) {
                         rows += Track(id, title, snippet["videoOwnerChannelTitle"]?.asString.orEmpty(), image)
