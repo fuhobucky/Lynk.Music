@@ -38,6 +38,8 @@ private fun JsonObject.list(key: String) = get(key)?.takeIf { it.isJsonArray }?.
 private fun JsonObject.runs() = list("runs").joinToString("") { it.text("text").orEmpty() }
 
 private fun JsonObject.toTrack(): Track? {
+    if (text("musicItemRendererDisplayPolicy") == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT" ||
+        text("isPlayable") == "false") return null
     fun column(index: Int) = list("flexColumns").getOrNull(index)
         ?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")
     val heading = column(0) ?: obj("title") ?: return null

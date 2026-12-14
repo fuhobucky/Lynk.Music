@@ -51,4 +51,10 @@ class MusicTest {
             "related":{"continuationCommand":{"token":"suggestions"}}}"""
         assertEquals("tracks", page(json).next)
     }
+
+    @Test fun skipsUnavailablePlaylistRows() {
+        val json = """{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"a1234567890"},
+             "title":{"runs":[{"text":"Unavailable"}]},"musicItemRendererDisplayPolicy":"MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"}}"""
+        assertTrue(parseCatalog(json).isEmpty())
+    }
 }
