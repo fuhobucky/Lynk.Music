@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.maxrave.kotlinytmusicscraper.Track
 import com.maxrave.simpmusic.ui.icon.*
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun Dashboard(model: MusicModel, shelf: Shelf, access: GoogleAccess?, toggleAccess: () -> Unit) {
@@ -231,8 +232,12 @@ private fun Browser(
                 }
             }
             result?.busy == true && rows.isEmpty() -> Loading()
-            rows.isEmpty() && result?.next != null -> Choice(if (result.error) "Thử lại" else "Xem thêm", true) {
+            rows.isEmpty() && result?.next != null && result.error -> Choice("Thử lại", true) {
                 model.load(result.request, result)
+            }
+            rows.isEmpty() && result?.next != null -> {
+                LaunchedEffect(result) { model.load(result.request, result) }
+                Loading()
             }
             result?.error == true && rows.isEmpty() -> Empty("Không tải được nhạc. Kiểm tra kết nối mạng.") {
                 Choice("Thử lại", true, action = ::reload)
@@ -249,7 +254,17 @@ private fun Browser(
                 val selectedRow = remember(rows, model.queue, model.index) {
                     playingRow(rows, model.queue, model.index)
                 }
-                LazyColumn(contentPadding = PaddingValues(vertical = if (compact) 6.dp else 16.dp)) {
+                val listState = rememberLazyListState()
+                val pending = result?.takeIf { it.next != null && !it.busy && !it.error }
+                LaunchedEffect(listState, pending) {
+                    if (pending == null) return@LaunchedEffect
+                    snapshotFlow {
+                        val info = listState.layoutInfo
+                        (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6
+                    }.first { it }
+                    model.load(pending.request, pending)
+                }
+                LazyColumn(state = listState, contentPadding = PaddingValues(vertical = if (compact) 6.dp else 16.dp)) {
                     itemsIndexed(rows, key = { i, song -> "$i:${song.id}" }) { i, song ->
                         val selected = i == selectedRow
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -276,7 +291,7 @@ private fun Browser(
                     }
                     if (result?.next != null) item {
                         if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else Choice(if (result.error) "Thử lại" else "Xem thêm", true, Modifier.fillMaxWidth()) {
+                        else if (result.error) Choice("Thử lại", true, Modifier.fillMaxWidth()) {
                             model.load(result.request, result)
                         }
                     }
