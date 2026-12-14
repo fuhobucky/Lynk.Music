@@ -12,6 +12,7 @@ import okio.Path.Companion.toOkioPath
 
 class MusicApp : Application(), SingletonImageLoader.Factory {
     val library by lazy { Library(this) }
+    internal val youtubeSession by lazy { EncryptedCookieStore(this) }
     @androidx.media3.common.util.UnstableApi
     var audioSource: androidx.media3.datasource.DataSource.Factory = com.maxrave.media3.di.audioFactory()
 

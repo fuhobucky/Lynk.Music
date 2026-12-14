@@ -22,13 +22,20 @@ import com.maxrave.media3.di.provideLoadControl
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-fun Track.item(): MediaItem = MediaItem.Builder()
+private const val HISTORY_PLAYLIST = "history_playlist"
+
+fun Track.item(): MediaItem = item(null)
+
+internal fun Track.item(playlist: String?): MediaItem = MediaItem.Builder()
     .setMediaId(id)
     .setUri("lynkmusic://audio/$id")
     .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(artist)
         .setArtworkUri(image.takeIf { it.isNotBlank() }?.let(Uri::parse))
         .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-        .setExtras(Bundle().apply { putInt("seconds", duration) }).build())
+        .setExtras(Bundle().apply {
+            putInt("seconds", duration)
+            if (playlist != null) putString(HISTORY_PLAYLIST, playlist)
+        }).build())
     .build()
 
 fun MediaItem.track() = Track(mediaId, mediaMetadata.title?.toString().orEmpty(),
@@ -54,6 +61,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     private val current = MutableStateFlow<String?>(null)
     private var segments = emptyList<Segment>()
     private var queue = emptyList<Track>()
+    private var history: PlaybackHistory? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,6 +82,26 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, player).setSessionActivity(launch)
             .setCallback(Callback()).build()
+        val store = (application as MusicApp).youtubeSession
+        scope.launch {
+            combine(store.revision, library.state.map { it.sendYouTubeHistory }.distinctUntilChanged(), ::Pair)
+                .collectLatest { (revision, enabled) ->
+                    if (!enabled) return@collectLatest
+                    val cookie = withContext(Dispatchers.IO) { runCatching { store.read() }.getOrNull() }
+                        ?.takeIf(::hasYouTubeLogin) ?: return@collectLatest
+                    coroutineScope {
+                        history = PlaybackHistory(this, YouTubeData(), cookie) {
+                            revision == store.revision.value && library.state.value.sendYouTubeHistory
+                        }
+                        try {
+                            sampleHistory()
+                            awaitCancellation()
+                        } finally {
+                            history = null
+                        }
+                    }
+                }
+        }
         scope.launch {
             combine(current, library.state) { id, shelf -> id.takeIf { shelf.sponsorBlock } }
                 .distinctUntilChanged().collectLatest { id ->
@@ -95,7 +123,9 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 delay(250)
                 if (player.isPlaying) {
                     segments.skipTo(player.currentPosition)?.let { player.seekTo(it) }
-                    if (++tick % 8 == 0) save()
+                    tick++
+                    if (tick % 4 == 0) sampleHistory()
+                    if (tick % 8 == 0) save()
                 }
             }
         }
@@ -122,11 +152,32 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
+    private fun sampleHistory() {
+        val reporter = history ?: return
+        if (!player.isPlaying) return
+        val item = player.currentMediaItem ?: return
+        reporter.playing(item.mediaId, item.mediaMetadata.extras?.getString(HISTORY_PLAYLIST), player.currentPosition)
+    }
+
+    override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+        when (reason) {
+            Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> history?.finish(old.positionMs.takeIf { it > 0 })
+            else -> history?.gap(old.positionMs)
+        }
+    }
+
     override fun onEvents(player: Player, events: Player.Events) {
         if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queue = player.tracks()
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+            history?.finish()
             if (current.value != player.currentMediaItem?.mediaId) segments = emptyList()
             current.value = player.currentMediaItem?.mediaId
+        }
+        if (player.playbackState == Player.STATE_ENDED) {
+            history?.finish(player.duration.takeIf { it > 0 })
+        } else if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_POSITION_DISCONTINUITY)) {
+            if (player.isPlaying) sampleHistory() else history?.gap(player.currentPosition)
         }
         if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
             player.currentMediaItem?.track()?.let(library::record)

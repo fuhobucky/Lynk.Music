@@ -10,6 +10,9 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 internal interface CookieStore {
     fun read(): String?
@@ -22,6 +25,8 @@ internal class EncryptedCookieStore(context: Context) : CookieStore {
     private val preferences = context.getSharedPreferences("youtube_session", Context.MODE_PRIVATE)
     private val alias = "lynk-music-youtube-session"
     private val aad = "youtube-music-cookie".toByteArray()
+    private val changes = MutableStateFlow(0L)
+    val revision = changes.asStateFlow()
 
     init {
         context.deleteSharedPreferences("google_oauth")
@@ -56,9 +61,14 @@ internal class EncryptedCookieStore(context: Context) : CookieStore {
         val encoder = Base64.getEncoder()
         val saved = encoder.encodeToString(cipher.iv) + ":" + encoder.encodeToString(cipher.doFinal(cookie.toByteArray()))
         if (!preferences.edit().putString("cookie", saved).commit()) throw IOException("Cannot save YouTube session")
+        changes.update { it + 1 }
     }
 
     override fun clear() {
-        if (!preferences.edit().clear().commit()) keyStore().deleteEntry(alias)
+        try {
+            if (!preferences.edit().clear().commit()) keyStore().deleteEntry(alias)
+        } finally {
+            changes.update { it + 1 }
+        }
     }
 }

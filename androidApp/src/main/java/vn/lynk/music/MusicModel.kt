@@ -34,9 +34,10 @@ data class Results(
 )
 
 class MusicModel(app: Application) : AndroidViewModel(app) {
+    private val musicApp = app as MusicApp
     val account = AccountLibrary(viewModelScope)
-    val googleAccess = GoogleAccess(account, EncryptedCookieStore(app))
-    val library = (app as MusicApp).library
+    val googleAccess = GoogleAccess(account, musicApp.youtubeSession)
+    val library = musicApp.library
     private val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
     private val future = MediaController.Builder(app, token).buildAsync()
     var controller by mutableStateOf<MediaController?>(null)
@@ -184,8 +185,10 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val songs = rows.filterNot { it.collection }
+        val playlist = (account.lists ?: account.feed?.takeIf { it.request.feed == AccountFeed.Radio })
+            ?.takeIf { it.songs === rows }?.request?.album?.id?.removePrefix("VL")
         controller?.apply {
-            setMediaItems(songs.map(Track::item), rows.take(index.coerceAtLeast(0)).count { !it.collection }, 0)
+            setMediaItems(songs.map { it.item(playlist) }, rows.take(index.coerceAtLeast(0)).count { !it.collection }, 0)
             prepare()
             play()
         }

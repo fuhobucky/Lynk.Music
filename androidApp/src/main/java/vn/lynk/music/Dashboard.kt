@@ -461,6 +461,18 @@ private fun Settings(
                 else "Chỉ đăng nhập khi xe đã dừng. Xem danh sách và đồng bộ lượt thích trên YouTube Music.",
                 fontSize = 17.sp, color = palette.onSurfaceVariant)
             Choice(if (account.connected) "Đăng xuất" else "Đăng nhập YouTube Music", true, action = toggleAccess)
+            if (account.connected) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).clickable(role = Role.Switch) {
+                    library.update { copy(sendYouTubeHistory = !sendYouTubeHistory) }
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Đồng bộ lịch sử nghe", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Gửi bài đang nghe và thời gian phát vào lịch sử YouTube Music.",
+                            fontSize = 17.sp, color = palette.onSurfaceVariant)
+                    }
+                    Switch(shelf.sendYouTubeHistory, onCheckedChange = null)
+                }
+            }
             HorizontalDivider()
         }
         Text("Giao diện", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)

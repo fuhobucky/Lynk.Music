@@ -8,13 +8,17 @@ import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
 import com.maxrave.kotlinytmusicscraper.page
 import com.maxrave.kotlinytmusicscraper.videoPattern
 import kotlinx.coroutines.*
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request as HttpRequest
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 class AuthorizationExpired : IOException()
 
@@ -47,7 +51,16 @@ class YouTubeData(
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
 
-    private suspend fun call(cookie: String, endpoint: String, body: JsonObject): String = withContext(Dispatchers.IO) {
+    private fun HttpRequest.Builder.accountHeaders(cookie: String) =
+        header("Cookie", cookie).header("Authorization", sapisidHash(cookie, clock()))
+            .header("X-Goog-AuthUser", "0").header("Origin", ORIGIN).header("X-Origin", ORIGIN)
+            .header("Referer", "$ORIGIN/").header("User-Agent", YouTubeClient.USER_AGENT_WEB)
+
+    private fun HttpRequest.Builder.webRemixHeaders() =
+        header("X-Goog-Api-Format-Version", "1").header("X-YouTube-Client-Name", "67")
+            .header("X-YouTube-Client-Version", YouTubeClient.WEB_REMIX_VERSION)
+
+    private fun accountRequest(cookie: String, endpoint: String, body: JsonObject): HttpRequest {
         body.add("context", JsonObject().apply {
             add("client", JsonObject().apply {
                 addProperty("clientName", "WEB_REMIX")
@@ -56,17 +69,57 @@ class YouTubeData(
                 addProperty("hl", "vi")
             })
         })
-        val request = HttpRequest.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
-            .header("Cookie", cookie).header("Authorization", sapisidHash(cookie, clock()))
-            .header("X-Goog-AuthUser", "0").header("Origin", ORIGIN).header("X-Origin", ORIGIN)
-            .header("Referer", "$ORIGIN/").header("User-Agent", YouTubeClient.USER_AGENT_WEB)
+        return HttpRequest.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
+            .accountHeaders(cookie).apply { if (endpoint == "player") webRemixHeaders() }
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        http.newCall(request).execute().use {
+    }
+
+    private suspend fun call(cookie: String, endpoint: String, body: JsonObject): String = withContext(Dispatchers.IO) {
+        http.newCall(accountRequest(cookie, endpoint, body)).execute().use {
             if (it.code == 401 || (it.code == 403 && !endpoint.startsWith("playlist/") &&
                     endpoint != "browse/edit_playlist")) throw AuthorizationExpired()
             if (!it.isSuccessful) throw IOException("YouTube Music HTTP ${it.code}")
             it.body.string().also { json -> if (loggedOut(json)) throw AuthorizationExpired() }
         }
+    }
+
+    private suspend fun <T> historyCall(request: HttpRequest, read: (Response) -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { response.use(read) })
+                }
+            })
+        }
+
+    internal suspend fun playbackTracking(cookie: String, video: String, cpn: String, playlist: String?): HistoryTracking? {
+        require(videoPattern.matches(video))
+        return historyCall(accountRequest(cookie, "player", historyPlayerBody(video, cpn, playlist))) {
+            if (it.isSuccessful) parseHistoryTracking(it.body.string()) else null
+        }
+    }
+
+    internal suspend fun reportPlayback(
+        cookie: String, tracking: HistoryTracking, event: HistoryEvent, cpn: String, playlist: String?,
+        startMs: Long? = null, endMs: Long? = null,
+    ): Boolean {
+        val base = when (event) {
+            HistoryEvent.Playback -> tracking.playback
+            HistoryEvent.Atr -> tracking.atr ?: return true
+            HistoryEvent.Watchtime -> tracking.watchtime
+        }
+        val timestamp = (clock() * 1000).toString()
+        val request = HttpRequest.Builder().url(historyStatsUrl(base, event, cpn, playlist, startMs, endMs))
+            .accountHeaders(cookie).webRemixHeaders()
+            .header("X-Goog-Event-Time", timestamp).header("X-Goog-Request-Time", timestamp)
+            .apply { if (event == HistoryEvent.Atr) post("".toRequestBody("application/json".toMediaType())) }
+            .build()
+        return historyCall(request) { it.isSuccessful }
     }
 
     private suspend fun browse(cookie: String, id: String, playlist: Boolean): List<Track> {

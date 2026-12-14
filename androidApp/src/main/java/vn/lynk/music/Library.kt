@@ -14,6 +14,7 @@ data class Shelf(
     val playlists: Map<String, List<Track>> = emptyMap(),
     val sponsorBlock: Boolean = true,
     val night: Boolean? = null,
+    val sendYouTubeHistory: Boolean = false,
 )
 
 class Library(context: Context) {
