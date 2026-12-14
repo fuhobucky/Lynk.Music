@@ -46,6 +46,7 @@ fun PlayerPane(model: MusicModel, shelf: Shelf, compact: Boolean, modifier: Modi
     val suggestions = model.home.songs.filterNot { it.collection }
     val song = current ?: suggestions.firstOrNull()
     val controller = model.controller
+    val durationMs = song?.totalMs(model.durationMs) ?: 0L
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(modifier.fillMaxHeight().background(palette.surface)
         .padding(horizontal = if (compact) 10.dp else 32.dp, vertical = if (compact) 0.dp else 16.dp),
@@ -66,7 +67,7 @@ fun PlayerPane(model: MusicModel, shelf: Shelf, compact: Boolean, modifier: Modi
             when {
                 tab == 1 -> Queue(model)
                 song == null -> Empty("Chọn bài hát để bắt đầu.")
-                tab == 2 -> Lyrics(song, if (current != null) controller else null, compact)
+                tab == 2 -> Lyrics(song, if (current != null) controller else null, durationMs, compact)
                 else -> NowPlaying(song, model, shelf, compact, add)
             }
         }
@@ -75,7 +76,7 @@ fun PlayerPane(model: MusicModel, shelf: Shelf, compact: Boolean, modifier: Modi
                 model.failed -> Text("Không phát được bài này. Nhấn phát để thử lại.", fontSize = 17.sp, color = palette.error)
                 model.waiting -> LinearProgressIndicator(Modifier.fillMaxWidth(.8f))
             }
-            Progress(controller, song.duration * 1000L, current != null)
+            Progress(controller, durationMs, current != null && model.durationMs > 0)
             Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 16.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 Action(SimpIcons.Shuffle, "Phát ngẫu nhiên", {
@@ -137,24 +138,21 @@ private fun NowPlaying(song: Track, model: MusicModel, shelf: Shelf, compact: Bo
 }
 
 @Composable
-private fun Progress(player: Player?, fallback: Long, canSeek: Boolean) {
+private fun Progress(player: Player?, total: Long, canSeek: Boolean) {
     var position by remember { mutableLongStateOf(0) }
-    var duration by remember { mutableLongStateOf(0) }
     var dragged by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(player) {
         while (true) {
             position = player?.currentPosition ?: 0
-            duration = player?.duration?.coerceAtLeast(0) ?: 0
             delay(350)
         }
     }
-    val total = duration.takeIf { it > 0 } ?: fallback
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(clock(dragged?.toLong() ?: position), fontSize = 17.sp, color = palette.onSurfaceVariant)
         Slider(dragged ?: position.toFloat(), { dragged = it },
             modifier = Modifier.weight(1f).height(64.dp).padding(horizontal = 10.dp),
             colors = SliderDefaults.colors(inactiveTrackColor = palette.outline.copy(alpha = .4f)),
-            valueRange = 0f..total.coerceAtLeast(1).toFloat(), enabled = canSeek && duration > 0,
+            valueRange = 0f..total.coerceAtLeast(1).toFloat(), enabled = canSeek,
             onValueChangeFinished = {
                 dragged?.let { position = it.toLong(); player?.seekTo(position) }
                 dragged = null
@@ -188,13 +186,13 @@ private fun Queue(model: MusicModel) {
 }
 
 @Composable
-private fun Lyrics(song: Track, player: Player?, compact: Boolean) {
+private fun Lyrics(song: Track, player: Player?, durationMs: Long, compact: Boolean) {
     var lines by remember(song.id) { mutableStateOf<List<Line>?>(null) }
     var failed by remember(song.id) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    val durationMs = player?.duration?.takeIf { it > 0 } ?: song.duration * 1000L
     LaunchedEffect(song.id, durationMs, attempt) {
         failed = false
+        lines = null
         lines = try { lyrics(song, durationMs) } catch (e: CancellationException) { throw e } catch (_: Exception) {
             failed = true
             emptyList()
@@ -207,7 +205,7 @@ private fun Lyrics(song: Track, player: Player?, compact: Boolean) {
         data.isEmpty() -> Empty("Chưa có lời đồng bộ cho bài này.")
         else -> {
             val state = rememberLazyListState()
-            var active by remember(song.id) { mutableIntStateOf(-1) }
+            var active by remember(song.id, data) { mutableIntStateOf(-1) }
             LaunchedEffect(player, data) {
                 while (true) {
                     val next = data.activeAt(player?.currentPosition ?: 0)

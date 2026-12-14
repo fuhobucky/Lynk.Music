@@ -17,8 +17,7 @@ enum class Section(val label: String) {
 
 data class Request(val query: String = "", val lists: Boolean = false, val album: Track? = null)
 
-internal fun Track.withPlaybackDuration(ms: Long) =
-    if (duration == 0 && ms >= 1000) copy(duration = (ms / 1000).toInt()) else this
+internal fun Track.totalMs(playbackMs: Long) = playbackMs.takeIf { it > 0 } ?: duration * 1000L
 
 data class Results(
     val request: Request,
@@ -49,6 +48,8 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     var queue by mutableStateOf<List<Track>>(emptyList())
         private set
     var index by mutableIntStateOf(0)
+        private set
+    var durationMs by mutableLongStateOf(0L)
         private set
     var playing by mutableStateOf(false)
         private set
@@ -82,10 +83,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     private fun refresh(player: Player, reload: Boolean = true) {
         if (reload) queue = player.tracks()
         index = player.currentMediaItemIndex
-        queue.getOrNull(index)?.let { track ->
-            val timed = track.withPlaybackDuration(player.duration)
-            if (timed != track) queue = queue.toMutableList().apply { set(index, timed) }
-        }
+        durationMs = player.duration.coerceAtLeast(0L)
         failed = player.playerError != null
         waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
         playing = player.isPlaying || waiting

@@ -46,13 +46,15 @@ class MusicTest {
         assertEquals("Radio", selectLyrics(versions, 270100).single().text)
     }
 
-    @Test fun lyricsChooseRecordingByPlaybackDurationWhenMetadataOmitsIt() {
-        val song = Track("a1234567890", "Mưa")
+    @Test fun lateMediaDurationReplacesCatalogFallbackForLyricsAndProgress() {
+        val song = Track("a1234567890", "Mưa", duration = 200)
         val versions = """[{"duration":200,"syncedLyrics":"[00:01]Radio"},
             {"duration":270,"syncedLyrics":"[00:12]Live"}]"""
-        assertEquals("Live", selectLyrics(versions, song.withPlaybackDuration(270300).duration * 1000L).single().text)
-        assertEquals(200, song.copy(duration = 200).withPlaybackDuration(270300).duration)
-        assertEquals(song, song.withPlaybackDuration(-1))
+        assertEquals("Radio", selectLyrics(versions, song.totalMs(-1)).single().text)
+        assertEquals("Live", selectLyrics(versions, song.totalMs(270300)).single().text)
+        assertEquals(270300L, song.totalMs(270300))
+        assertEquals(270300L, song.copy(duration = 0).totalMs(270300))
+        assertEquals(0L, song.copy(duration = 0).totalMs(0))
     }
 
     @Test fun readsSongsInOrderAndKeepsPlaylistsSeparate() {
