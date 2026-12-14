@@ -27,8 +27,15 @@ suspend fun lyrics(song: Track): List<Line> {
         .apply { if (song.artist.isNotBlank()) addQueryParameter("artist_name", song.artist) }
         .build()
     val json = fetch(Request.Builder().url(url).header("User-Agent", "LynkMusic/2.8.0").build())
+    return selectLyrics(json, song.duration)
+}
+
+internal fun selectLyrics(json: String, duration: Int): List<Line> {
     val result = JsonParser.parseString(json).asJsonArray.map { it.asJsonObject }
         .filter { it["syncedLyrics"]?.isJsonPrimitive == true }
-        .minByOrNull { if (song.duration > 0) abs(it["duration"].asInt - song.duration) else 0 }
+        .minByOrNull {
+            if (duration <= 0) 0 else it["duration"]?.takeIf { value -> value.isJsonPrimitive }
+                ?.asDouble?.toInt()?.let { seconds -> abs(seconds - duration) } ?: Int.MAX_VALUE
+        }
     return parseLrc(result?.get("syncedLyrics")?.asString.orEmpty())
 }

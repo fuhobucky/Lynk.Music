@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MusicTest {
+    @Test fun lyricsChooseRecordingByPlaybackDurationWhenMetadataOmitsIt() {
+        val song = Track("a1234567890", "Mưa")
+        val versions = """[{"duration":200,"syncedLyrics":"[00:01]Radio"},
+            {"duration":270,"syncedLyrics":"[00:12]Live"}]"""
+        assertEquals("Live", selectLyrics(versions, song.withPlaybackDuration(270300).duration).single().text)
+        assertEquals(200, song.copy(duration = 200).withPlaybackDuration(270300).duration)
+        assertEquals(song, song.withPlaybackDuration(-1))
+    }
+
     @Test fun readsSongsInOrderAndKeepsPlaylistsSeparate() {
         val songs = parseCatalog("""{"contents":[
           {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"a1234567890"},

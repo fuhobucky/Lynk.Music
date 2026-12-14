@@ -192,7 +192,7 @@ private fun Lyrics(song: Track, player: Player?, compact: Boolean) {
     var lines by remember(song.id) { mutableStateOf<List<Line>?>(null) }
     var failed by remember(song.id) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(song.id, attempt) {
+    LaunchedEffect(song.id, song.duration, attempt) {
         failed = false
         lines = try { lyrics(song) } catch (e: CancellationException) { throw e } catch (_: Exception) {
             failed = true
