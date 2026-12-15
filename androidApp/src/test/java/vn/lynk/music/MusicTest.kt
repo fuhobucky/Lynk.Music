@@ -1,11 +1,13 @@
 package vn.lynk.music
 
+import com.google.gson.JsonParser
 import com.maxrave.kotlinytmusicscraper.*
 import com.maxrave.media3.di.invalidateFailedStreams
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.simpmusic.lyrics.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -106,6 +108,45 @@ class MusicTest {
             "related":{"continuationCommand":{"token":"suggestions"}}}"""
         assertEquals("tracks", page(json).next)
     }
+
+    @Test fun anonymousHomeContinuationKeepsTheVisitorFromTheResponse() {
+        val first = page("""{"responseContext":{"visitorData":"visitor-first"},
+            "contents":{"sectionListRenderer":{"continuations":[{"nextContinuationData":{"continuation":"page-2"}}]}}}""")
+        val initial = requestBody(YouTube.catalogRequest("", false, null, null, "unrelated-visitor"))
+        assertEquals("FEmusic_home", initial["browseId"].asString)
+        assertFalse(initial.getAsJsonObject("context").getAsJsonObject("client").has("visitorData"))
+        val request = YouTube.catalogRequest("", false, null, first.next, first.visitorData)
+        assertEquals("/youtubei/v1/browse", request.url.encodedPath)
+        val body = requestBody(request)
+        assertEquals("page-2", body["continuation"].asString)
+        assertEquals("visitor-first", body.getAsJsonObject("context").getAsJsonObject("client")["visitorData"].asString)
+        assertFalse(body.has("browseId"))
+
+        val second = page("""{"continuationContents":{"sectionListContinuation":{
+            "contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Bản phối"}]},
+            "navigationEndpoint":{"browseEndpoint":{"browseId":"VLRDmix"}}}}],
+            "continuations":[{"nextContinuationData":{"continuation":"page-3"}}]}}}""")
+        assertEquals("VLRDmix", second.tracks.single().id)
+        assertEquals("page-3", second.next)
+    }
+
+    @Test fun genreAndSearchContinuationsUseTheSearchEndpoint() {
+        val page = page("""{"continuationContents":{"musicShelfContinuation":{
+            "continuations":[{"nextContinuationData":{"continuation":"songs-next"}}]}}}""")
+        for (query in listOf("Nhạc Việt", "Bolero", "Acoustic", "Nhạc trẻ", "Sơn Tùng")) {
+            for (playlists in listOf(false, true)) {
+                val initial = YouTube.catalogRequest(query, playlists, null, null, null)
+                assertEquals(query, requestBody(initial)["query"].asString)
+                val next = YouTube.catalogRequest(query, playlists, null, page.next, page.visitorData)
+                assertEquals("/youtubei/v1/search", next.url.encodedPath)
+                assertEquals("songs-next", requestBody(next)["continuation"].asString)
+                assertFalse(requestBody(next).has("query"))
+            }
+        }
+    }
+
+    private fun requestBody(request: okhttp3.Request) =
+        JsonParser.parseString(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).asJsonObject
 
     @Test fun skipsUnavailablePlaylistRows() {
         val json = """{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"a1234567890"},

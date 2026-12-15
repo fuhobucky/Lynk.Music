@@ -291,7 +291,7 @@ private fun Browser(
                     if (pending == null) return@LaunchedEffect
                     snapshotFlow {
                         val info = listState.layoutInfo
-                        (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6
+                        info.visibleItemsInfo.lastOrNull()?.let { it.index >= rows.lastIndex - 5 } == true
                     }.first { it }
                     model.load(pending.request, pending)
                 }

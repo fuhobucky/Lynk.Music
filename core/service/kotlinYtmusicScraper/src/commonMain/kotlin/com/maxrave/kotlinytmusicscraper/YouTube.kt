@@ -78,7 +78,7 @@ private fun JsonObject.radioTrack(): Track? {
 
 val videoPattern = Regex("[a-zA-Z0-9_-]{11}")
 
-data class CatalogPage(val tracks: List<Track>, val next: String?)
+data class CatalogPage(val tracks: List<Track>, val next: String?, val visitorData: String? = null)
 
 internal fun page(json: String, playlist: Boolean = false, includeMixes: Boolean = false): CatalogPage {
     val tracks = mutableListOf<Track>()
@@ -99,8 +99,11 @@ internal fun page(json: String, playlist: Boolean = false, includeMixes: Boolean
             }
         }
     }
-    visit(JsonParser.parseString(json))
-    return CatalogPage(if (playlist) tracks else tracks.distinctBy { it.id }, next)
+    val response = JsonParser.parseString(json)
+    visit(response)
+    val visitorData = response.takeIf { it.isJsonObject }?.asJsonObject?.obj("responseContext")?.text("visitorData")
+    return CatalogPage(if (playlist) tracks else tracks.distinctBy { it.id }, next?.takeIf(String::isNotBlank),
+        visitorData?.takeIf(String::isNotBlank))
 }
 
 fun parseCatalog(json: String) = page(json).tracks
@@ -111,7 +114,11 @@ object YouTube {
     private const val FILTER_PLAYLIST = "EgeKAQQoAEABagoQAxAEEAoQCRAF"
 
     suspend fun catalog(query: String = "", playlists: Boolean = false, browseId: String? = null,
-                        continuation: String? = null): CatalogPage = withContext(Dispatchers.IO) {
+                        continuation: String? = null, visitorData: String? = null): CatalogPage =
+        page(fetch(catalogRequest(query, playlists, browseId, continuation, visitorData)), playlist = browseId != null)
+
+    internal fun catalogRequest(query: String, playlists: Boolean, browseId: String?,
+                                continuation: String?, visitorData: String?): Request {
         val search = query.isNotBlank() && browseId == null
         val endpoint = if (search) "search" else "browse"
         val client = JsonObject().apply {
@@ -119,6 +126,7 @@ object YouTube {
             addProperty("clientVersion", YouTubeClient.WEB_REMIX_VERSION)
             addProperty("gl", "VN")
             addProperty("hl", "vi")
+            if (continuation != null && visitorData != null) addProperty("visitorData", visitorData)
         }
         val body = JsonObject().apply {
             add("context", JsonObject().apply { add("client", client) })
@@ -129,10 +137,10 @@ object YouTube {
                 addProperty("params", if (playlists) FILTER_PLAYLIST else FILTER_SONG)
             } else addProperty("browseId", browseId ?: "FEmusic_home")
         }
-        page(fetch(Request.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
+        return Request.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
             .header("Origin", ORIGIN).header("Referer", "$ORIGIN/")
             .header("User-Agent", YouTubeClient.USER_AGENT_WEB)
-            .post(body.toString().toRequestBody("application/json".toMediaType())).build()), playlist = browseId != null)
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
     }
 
     suspend fun getSkipSegments(videoId: String): List<Segment> {
