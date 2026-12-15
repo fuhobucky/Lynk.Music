@@ -49,13 +49,19 @@ class AccountTest {
             200 to when {
                 call.body.contains("\"continuation\":\"next\"") -> """{"c":[${row("a1234567890")},${row("b1234567890")}]}"""
                 call.body.contains("VLLM") -> """{"c":[${row("a1234567890")}],"x":{"continuationCommand":{"token":"next"}}}"""
-                call.body.contains("FEmusic_liked_playlists") -> """{"c":[$playlist]}"""
-                call.body.contains("VLPL1") -> """{"c":[${row("a1234567890")},${row("a1234567890")}]}"""
+                call.body.contains("FEmusic_liked_playlists") ->
+                    """{"c":[$playlist],"x":{"continuationCommand":{"token":"playlists-next"}}}"""
+                call.body.contains("playlists-next") -> """{"c":[${playlist.replace("VLPL1", "VLPL2")}]}"""
+                call.body.contains("VLPL1") ->
+                    """{"c":[${row("a1234567890")}],"x":{"continuationCommand":{"token":"items-next"}}}"""
+                call.body.contains("items-next") -> """{"c":[${row("a1234567890")}]}"""
                 else -> error(call.body)
             }
         }
         assertEquals(listOf(song, song.copy(id = "b1234567890")), api.likes(cookie))
-        val list = api.playlists(cookie).single()
+        val playlists = api.playlists(cookie)
+        assertEquals(listOf("VLPL1", "VLPL2"), playlists.map { it.id })
+        val list = playlists.first()
         assertEquals(Track("VLPL1", "Nhạc", collection = true), list)
         assertEquals(listOf(song, song), api.items(cookie, list.id))
     }

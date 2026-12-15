@@ -31,6 +31,7 @@ data class Results(
     val next: String? = null,
     val busy: Boolean = true,
     val error: Boolean = false,
+    val visitorData: String? = null,
 )
 
 class MusicModel(app: Application) : AndroidViewModel(app) {
@@ -161,6 +162,12 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             section == Section.Search -> "search"
             else -> "home"
         }
+        val current = when (key) {
+            "album" -> album
+            "home" -> home
+            else -> found
+        }
+        if (more != null && (more !== current || more.busy || more.next == null)) return
         fun show(value: Results) {
             when (key) {
                 "album" -> album = value
@@ -173,11 +180,11 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         show(old.copy(busy = true, error = false))
         jobs[key] = viewModelScope.launch {
             try {
-                val page = YouTube.catalog(request.query, request.lists, request.album?.id, old.next)
+                val page = YouTube.catalog(request.query, request.lists, request.album?.id, old.next, old.visitorData)
                 val rows = if (request.album != null) page.tracks.filterNot { it.collection } else page.tracks
                 val all = old.songs + rows
                 show(Results(request, if (request.album == null) all.distinctBy { it.id } else all,
-                    page.next?.takeIf { it != old.next }, busy = false))
+                    page.next?.takeIf { it != old.next }, busy = false, visitorData = page.visitorData ?: old.visitorData))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
