@@ -2,7 +2,7 @@
 
 Ứng dụng nghe nhạc độc lập cho Android 9 trở lên, giao diện ngang tiếng Việt
 tối ưu cho màn hình 1920×720. Gói `vn.lynk.music` cài như ứng dụng thông thường,
-không cần quyền hệ thống, Lynk Hub hay tài khoản. Có thể cài cùng SimpMusic.
+không cần quyền hệ thống.
 
 ## Sử dụng
 
