@@ -114,8 +114,9 @@ object YouTube {
     private const val FILTER_PLAYLIST = "EgeKAQQoAEABagoQAxAEEAoQCRAF"
 
     suspend fun catalog(query: String = "", playlists: Boolean = false, browseId: String? = null,
-                        continuation: String? = null, visitorData: String? = null): CatalogPage =
+                        continuation: String? = null, visitorData: String? = null): CatalogPage = withContext(Dispatchers.IO) {
         page(fetch(catalogRequest(query, playlists, browseId, continuation, visitorData)), playlist = browseId != null)
+    }
 
     internal fun catalogRequest(query: String, playlists: Boolean, browseId: String?,
                                 continuation: String?, visitorData: String?): Request {
