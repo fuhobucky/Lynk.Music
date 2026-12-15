@@ -10,8 +10,8 @@ android {
         applicationId = "vn.lynk.music"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.8.0-lynk.2"
+        versionCode = 4
+        versionName = "2.8.0-lynk.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets["main"].kotlin.srcDirs(

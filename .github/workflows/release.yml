@@ -1,0 +1,79 @@
+name: Release Lynk Music
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lynk-music-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew --no-daemon :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleRelease
+      - name: Sign and verify APK
+        env:
+          LYNK_MUSIC_KEYSTORE_BASE64: ${{ secrets.LYNK_MUSIC_KEYSTORE_BASE64 }}
+          LYNK_MUSIC_KEY_ALIAS: ${{ secrets.LYNK_MUSIC_KEY_ALIAS }}
+          LYNK_MUSIC_STORE_PASSWORD: ${{ secrets.LYNK_MUSIC_STORE_PASSWORD }}
+          LYNK_MUSIC_KEY_PASSWORD: ${{ secrets.LYNK_MUSIC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${LYNK_MUSIC_KEYSTORE_BASE64:?Missing release keystore}"
+          : "${LYNK_MUSIC_KEY_ALIAS:?Missing signing alias}"
+          : "${LYNK_MUSIC_STORE_PASSWORD:?Missing keystore password}"
+          : "${LYNK_MUSIC_KEY_PASSWORD:?Missing signing password}"
+          umask 077
+          keystore=$(mktemp)
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$LYNK_MUSIC_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          unsigned=androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk
+          info=$("$tools/aapt2" dump badging "$unsigned")
+          [[ "$info" == "package: name='vn.lynk.music' "* ]]
+          version=$(sed -n "1s/.*versionName='\([^']*\)'.*/\1/p" <<< "$info")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-lynk\.[0-9]+$ ]]
+          mkdir dist
+          apk="lynk-music-$version.apk"
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$LYNK_MUSIC_KEY_ALIAS" \
+            --ks-pass env:LYNK_MUSIC_STORE_PASSWORD --key-pass env:LYNK_MUSIC_KEY_PASSWORD \
+            --v4-signing-enabled false --out "dist/$apk" "$RUNNER_TEMP/aligned.apk"
+          signer=$("$tools/apksigner" verify --min-sdk-version 28 --print-certs "dist/$apk")
+          digest=$(sed -nE 's/^.*[[:space:]]certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' <<< "$signer")
+          if [[ "$digest" != e03de15b735c3ed00332c2a18c8f8cbf04423572769b87df72c1e481a0d5425f ]]; then
+            echo "::error::The APK must use the existing Lynk Music Hub Store signing certificate."
+            exit 1
+          fi
+          echo "Verified Lynk Music release certificate SHA-256: $digest"
+          (cd dist && sha256sum "$apk" > "$apk.sha256")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          refs=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          if [[ -n "$refs" && "$(tail -n 1 <<< "$refs" | cut -f1)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag already points to a different commit."
+            exit 1
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Lynk Music $VERSION" --generate-notes dist/*
