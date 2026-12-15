@@ -57,7 +57,7 @@ jobs:
             --ks-pass env:LYNK_MUSIC_STORE_PASSWORD --key-pass env:LYNK_MUSIC_KEY_PASSWORD \
             --v4-signing-enabled false --out "dist/$apk" "$RUNNER_TEMP/aligned.apk"
           signer=$("$tools/apksigner" verify --min-sdk-version 28 --print-certs "dist/$apk")
-          digest=$(sed -n 's/^.*Signer[^:]*: certificate SHA-256 digest: //p' <<< "$signer")
+          digest=$(sed -nE 's/^.*[[:space:]]certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' <<< "$signer")
           if [[ "$digest" != e03de15b735c3ed00332c2a18c8f8cbf04423572769b87df72c1e481a0d5425f ]]; then
             echo "::error::The APK must use the existing Lynk Music Hub Store signing certificate."
             exit 1
