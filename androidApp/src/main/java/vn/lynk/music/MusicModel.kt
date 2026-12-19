@@ -74,6 +74,12 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     private val jobs = mutableMapOf<String, Job>()
     private var pendingAutoPlay: Pair<Track, List<Track>>? = null
+    private var autoPlayGeneration = 0
+
+    private fun cancelPendingAutoPlay() {
+        autoPlayGeneration++
+        pendingAutoPlay = null
+    }
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) =
             refresh(player, events.contains(Player.EVENT_TIMELINE_CHANGED))
@@ -123,6 +129,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun select(next: Section) {
+        cancelPendingAutoPlay()
         account.closeLists()
         account.closeFeed()
         section = next
@@ -158,6 +165,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
 
     fun load(request: Request, more: Results? = null) {
+        if (more == null) cancelPendingAutoPlay()
         if (request.feed != null) {
             account.loadFeed(request, more)
             return
@@ -205,7 +213,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         if (query.isEmpty()) return
         select(Section.Search)
         search = query
-        pendingAutoPlay = null
+        val generation = ++autoPlayGeneration
         val request = Request(query)
         jobs.remove("search")?.cancel()
         found = Results(request, busy = true, error = false)
@@ -225,6 +233,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                         emptyList()
                     }
                 }
+                if (generation != autoPlayGeneration) return@launch
                 val firstSong = playable.firstOrNull() ?: return@launch
                 if (controller != null) {
                     open(firstSong, playable)
@@ -240,6 +249,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(track: Track, rows: List<Track>, index: Int = rows.indexOf(track)) {
+        cancelPendingAutoPlay()
         if (track.collection) {
             if (account.connected && track.id.startsWith("RD")) showRadio(track) else load(Request(album = track))
             return
@@ -255,6 +265,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggle() {
+        cancelPendingAutoPlay()
         val player = controller ?: return
         if (playing) player.pause() else {
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
@@ -264,6 +275,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goTo(i: Int) {
+        cancelPendingAutoPlay()
         controller?.apply {
             seekToDefaultPosition(i)
             if (playbackState == Player.STATE_IDLE) prepare()

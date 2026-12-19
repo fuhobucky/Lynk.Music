@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -24,14 +25,11 @@ import com.google.common.util.concurrent.SettableFuture
 import com.maxrave.kotlinytmusicscraper.*
 import com.maxrave.media3.di.provideAudioAttributes
 import com.maxrave.media3.di.provideLoadControl
-import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 private const val HISTORY_PLAYLIST = "history_playlist"
 private const val LIBRARY_ROOT_ID = "lynk_music_root"
-private const val MAX_CACHED_SEARCHES = 16
-private const val MAX_CACHED_TRACKS = 200
 
 fun Track.item(): MediaItem = item(null)
 
@@ -73,9 +71,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private var segments = emptyList<Segment>()
     private var queue = emptyList<Track>()
     private var history: PlaybackHistory? = null
-    private val searchLock = Any()
-    private val searchResults = LinkedHashMap<String, List<Track>>(MAX_CACHED_SEARCHES, 0.75f, true)
-    private val searchedTracks = LinkedHashMap<String, Track>(MAX_CACHED_TRACKS, 0.75f, true)
+    private val searchCache = VoiceSearchCache(nowMs = SystemClock::elapsedRealtime)
+    private var externalSearchJob: Job? = null
+    private var externalSearchFuture: SettableFuture<*>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -147,38 +145,8 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         }
     }
 
-    private fun cacheSearch(query: String, songs: List<Track>) {
-        val key = query.trim().lowercase(Locale.ROOT)
-        synchronized(searchLock) {
-            if (key.isNotEmpty()) {
-                searchResults[key] = songs
-                while (searchResults.size > MAX_CACHED_SEARCHES) {
-                    val oldest = searchResults.keys.firstOrNull() ?: break
-                    searchResults.remove(oldest)
-                }
-            }
-            for (track in songs) {
-                searchedTracks[track.id] = track
-                while (searchedTracks.size > MAX_CACHED_TRACKS) {
-                    val oldest = searchedTracks.keys.firstOrNull() ?: break
-                    searchedTracks.remove(oldest)
-                }
-            }
-        }
-    }
-
-    private fun cachedSearch(query: String): List<Track>? = synchronized(searchLock) {
-        searchResults[query.trim().lowercase(Locale.ROOT)]
-    }
-
     private fun resolveKnownTrackQueue(mediaId: String): Pair<List<Track>, Int>? {
-        synchronized(searchLock) {
-            for (list in searchResults.values.toList().asReversed()) {
-                val idx = list.indexOfFirst { it.id == mediaId }
-                if (idx >= 0) return list to idx
-            }
-            searchedTracks[mediaId]?.let { return listOf(it) to 0 }
-        }
+        searchCache.resolveTrackQueue(mediaId)?.let { return it }
         val currentIdx = queue.indexOfFirst { it.id == mediaId }
         if (currentIdx >= 0) return queue to currentIdx
         val saved = resume()?.queue.orEmpty()
@@ -193,7 +161,42 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         resolvePlayableSearchSongs(query) { q, browseId ->
             YouTube.catalog(q, false, browseId).tracks
         }
-    }.also { if (it.isNotEmpty()) cacheSearch(query, it) }
+    }.also { searchCache.put(query, it) }
+
+    /** Hủy truy vấn tìm kiếm ngoài cũ hơn để kết quả phản hồi chậm không ghi đè lệnh mới hơn. */
+    private fun <T> launchExternalSearch(block: suspend () -> T): ListenableFuture<T> {
+        externalSearchJob?.cancel()
+        externalSearchFuture?.cancel(false)
+        val future = SettableFuture.create<T>()
+        externalSearchFuture = future
+        val job = scope.launch {
+            try {
+                future.set(block())
+            } catch (e: CancellationException) {
+                future.cancel(false)
+                throw e
+            } catch (e: Exception) {
+                future.setException(e)
+            }
+        }
+        externalSearchJob = job
+        future.addListener({ if (future.isCancelled) job.cancel() }, Runnable::run)
+        return future
+    }
+
+    private fun resolveBlankSearchQueue(): MediaSession.MediaItemsWithStartPosition? {
+        val liveQueue = queue.ifEmpty { player.tracks() }
+        if (liveQueue.isNotEmpty()) {
+            val idx = player.currentMediaItemIndex.coerceIn(0, liveQueue.lastIndex)
+            val pos = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition.coerceAtLeast(0L)
+            return MediaSession.MediaItemsWithStartPosition(liveQueue.map(Track::item), idx, pos)
+        }
+        val saved = resume()
+        if (saved != null && saved.queue.isNotEmpty()) {
+            return MediaSession.MediaItemsWithStartPosition(saved.queue.map(Track::item), saved.index, saved.position)
+        }
+        return null
+    }
 
     private inner class Callback : MediaLibrarySession.Callback {
         private val rootItem = MediaItem.Builder()
@@ -212,10 +215,14 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
             if (controller.uid != applicationInfo.uid) {
-                // Giữ COMMAND_SET_MEDIA_ITEM / CHANGE_MEDIA_ITEMS để nhận playFromSearch & playFromMediaId,
-                // còn onSetMediaItems / onAddMediaItems tự chặn URI lạ từ tiến trình ngoài.
+                // Giữ COMMAND_SET_MEDIA_ITEM để nhận playFromSearch & playFromMediaId (MediaSessionLegacyStub
+                // chỉ yêu cầu COMMAND_SET_MEDIA_ITEM, còn onSetMediaItems/onAddMediaItems chặn URI lạ từ ngoài).
+                // Với controller chưa tin cậy, tắt GET_TIMELINE và CHANGE_MEDIA_ITEMS để tránh xóa/sửa queue trực tiếp.
                 val commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                if (!controller.isTrusted) commands.remove(Player.COMMAND_GET_TIMELINE)
+                if (!controller.isTrusted) {
+                    commands.remove(Player.COMMAND_GET_TIMELINE)
+                    commands.remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                }
                 result.setAvailablePlayerCommands(commands.build())
             }
             return result.build()
@@ -275,7 +282,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val cached = cachedSearch(query)
+            val cached = searchCache.get(query)
             if (cached != null) {
                 val items = slicePage(cached, page, pageSize).map { it.item() }
                 return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
@@ -310,23 +317,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 extractSearchQuery(item.requestMetadata.searchQuery, item.requestMetadata.extras)
             }
             if (query != null) {
-                val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-                scope.launch {
-                    try {
-                        val songs = searchSongs(query)
-                        if (songs.isEmpty()) {
-                            future.setException(IllegalStateException("No search results for $query"))
-                        } else {
-                            future.set(MediaSession.MediaItemsWithStartPosition(songs.map { it.item() }, 0, 0L))
-                        }
-                    } catch (e: CancellationException) {
-                        future.cancel(false)
-                        throw e
-                    } catch (e: Exception) {
-                        future.setException(e)
-                    }
+                return launchExternalSearch {
+                    val songs = searchSongs(query)
+                    if (songs.isEmpty()) throw IllegalStateException("No search results for $query")
+                    MediaSession.MediaItemsWithStartPosition(songs.map { it.item() }, 0, 0L)
                 }
-                return future
             }
             val requestedId = mediaItems.firstOrNull()?.mediaId?.takeIf { it.isNotBlank() }
             if (requestedId != null) {
@@ -334,18 +329,10 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(tracks.map { it.item() }, index, 0L))
                 }
             }
-            // playFromSearch("") chuẩn Android Auto / Hub autoplay: tiếp tục hàng đợi đã lưu nếu có.
+            // playFromSearch("") chuẩn Android Auto / Hub autoplay: ưu tiên hàng đợi đang sống, rồi mới fallback snapshot disk.
             val isBlankSearch = mediaItems.any { it.requestMetadata.searchQuery != null }
             if (isBlankSearch) {
-                val saved = resume()
-                if (saved != null && saved.queue.isNotEmpty()) {
-                    return Futures.immediateFuture(
-                        MediaSession.MediaItemsWithStartPosition(saved.queue.map(Track::item), saved.index, saved.position),
-                    )
-                }
-                if (queue.isNotEmpty()) {
-                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(queue.map(Track::item), 0, 0L))
-                }
+                resolveBlankSearchQueue()?.let { return Futures.immediateFuture(it) }
             }
             return Futures.immediateFailedFuture(UnsupportedOperationException("External media items require search or known mediaId"))
         }
@@ -362,33 +349,24 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 extractSearchQuery(item.requestMetadata.searchQuery, item.requestMetadata.extras)
             }
             if (query != null) {
-                val future = SettableFuture.create<MutableList<MediaItem>>()
-                scope.launch {
-                    try {
-                        val songs = searchSongs(query)
-                        if (songs.isEmpty()) {
-                            future.setException(IllegalStateException("No search results for $query"))
-                        } else {
-                            future.set(songs.map { it.item() }.toMutableList())
-                        }
-                    } catch (e: CancellationException) {
-                        future.cancel(false)
-                        throw e
-                    } catch (e: Exception) {
-                        future.setException(e)
-                    }
+                return launchExternalSearch {
+                    val songs = searchSongs(query)
+                    if (songs.isEmpty()) throw IllegalStateException("No search results for $query")
+                    songs.map { it.item() }.toMutableList()
                 }
-                return future
             }
             val resolved = mediaItems.mapNotNull { item ->
                 val id = item.mediaId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 resolveKnownTrackQueue(id)?.let { (tracks, idx) -> tracks[idx].item() }
             }.toMutableList()
-            return if (resolved.isNotEmpty()) {
-                Futures.immediateFuture(resolved)
-            } else {
-                Futures.immediateFailedFuture(UnsupportedOperationException("External media items require search or known mediaId"))
+            if (resolved.isNotEmpty()) {
+                return Futures.immediateFuture(resolved)
             }
+            val isBlankSearch = mediaItems.any { it.requestMetadata.searchQuery != null }
+            if (isBlankSearch) {
+                resolveBlankSearchQueue()?.let { return Futures.immediateFuture(it.mediaItems.toMutableList()) }
+            }
+            return Futures.immediateFailedFuture(UnsupportedOperationException("External media items require search or known mediaId"))
         }
 
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo) =
