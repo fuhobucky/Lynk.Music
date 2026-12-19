@@ -73,6 +73,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private val jobs = mutableMapOf<String, Job>()
+    private var pendingAutoPlay: Pair<Track, List<Track>>? = null
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) =
             refresh(player, events.contains(Player.EVENT_TIMELINE_CHANGED))
@@ -90,6 +91,11 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                 controller = runCatching { future.get() }.getOrNull()?.also {
                     it.addListener(listener)
                     refresh(it)
+                    val pending = pendingAutoPlay
+                    if (pending != null) {
+                        pendingAutoPlay = null
+                        open(pending.first, pending.second)
+                    }
                 }
             }
         }, app.mainExecutor)
@@ -189,6 +195,46 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (_: Exception) {
                 show(old.copy(busy = false, error = true))
+            }
+        }
+    }
+
+    /** Tìm kiếm theo lệnh giọng nói / intent và phát luôn bài đầu tiên tìm được trong danh sách. */
+    fun searchAndPlayFirst(rawQuery: String) {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return
+        select(Section.Search)
+        search = query
+        pendingAutoPlay = null
+        val request = Request(query)
+        jobs.remove("search")?.cancel()
+        found = Results(request, busy = true, error = false)
+        jobs["search"] = viewModelScope.launch {
+            try {
+                val page = YouTube.catalog(query, false)
+                val rows = page.tracks.distinctBy { it.id }
+                found = Results(request, rows, page.next, busy = false, visitorData = page.visitorData)
+                val directSongs = rows.filterNot { it.collection }
+                val playable = if (directSongs.isNotEmpty()) {
+                    directSongs
+                } else {
+                    val firstCollection = rows.firstOrNull { it.collection && it.id.isNotBlank() }
+                    if (firstCollection != null) {
+                        YouTube.catalog("", false, firstCollection.id).tracks.filterNot { it.collection }.distinctBy { it.id }
+                    } else {
+                        emptyList()
+                    }
+                }
+                val firstSong = playable.firstOrNull() ?: return@launch
+                if (controller != null) {
+                    open(firstSong, playable)
+                } else {
+                    pendingAutoPlay = firstSong to playable
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                found = Results(request, busy = false, error = true)
             }
         }
     }

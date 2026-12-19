@@ -1,5 +1,6 @@
 package vn.lynk.music
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleVoiceSearchIntent(intent)
         val access = model.googleAccess
         setContent {
             val message = model.account.message
@@ -45,6 +47,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleVoiceSearchIntent(intent)
+    }
+
+    private fun handleVoiceSearchIntent(intent: Intent?) {
+        val query = extractVoiceSearchQuery(intent) ?: return
+        model.searchAndPlayFirst(query)
     }
 }
 
