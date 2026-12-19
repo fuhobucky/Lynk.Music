@@ -167,7 +167,7 @@ private fun Browser(
             else Modifier
         Column(header) {
             if (section == Section.Search && !details) {
-                var lists by rememberSaveable { mutableStateOf(model.found.request.lists) }
+                var lists by rememberSaveable(model.found.request.lists) { mutableStateOf(model.found.request.lists) }
                 fun submit() {
                     if (model.search.isBlank()) return
                     focus.clearFocus()
